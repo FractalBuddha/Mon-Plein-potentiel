@@ -728,6 +728,13 @@ function initialiserModele() {
 
       if (def.rows.length > 0) {
         sh.getRange(2, 1, def.rows.length, def.headers.length).setValues(def.rows);
+        // setValues lit les formules selon la langue du Sheet (fr_CA : « ; »).
+        // setFormula les lit toujours en anglais (« , »), donc on les réécrit ainsi.
+        def.rows.forEach(function (row, i) {
+          row.forEach(function (v, j) {
+            if (typeof v === 'string' && v.charAt(0) === '=') sh.getRange(i + 2, j + 1).setFormula(v);
+          });
+        });
       }
       for (let c = 1; c <= def.headers.length; c++) {
         sh.autoResizeColumn(c);
@@ -761,7 +768,7 @@ function initialiserModele() {
   });
 
   getOrCreateToken_();
-  SpreadsheetApp.getUi().alert('✅ Tous les onglets, formules et listes déroulantes sont prêts !');
+  try { SpreadsheetApp.getUi().alert('✅ Tous les onglets, formules et listes déroulantes sont prêts !'); } catch (e) { Logger.log('✅ Tous les onglets, formules et listes déroulantes sont prêts !'); }
 }
 
 function afficherLienConnexion() {
@@ -814,7 +821,7 @@ function installerDeclencheurs() {
     if (t.getHandlerFunction() === 'preparerDemain') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('preparerDemain').timeBased().everyDays(1).atHour(17).nearMinute(45).create();
-  SpreadsheetApp.getUi().alert('✅ La préparation de demain tournera chaque jour vers 18 h.');
+  try { SpreadsheetApp.getUi().alert('✅ La préparation de demain tournera chaque jour vers 18 h.'); } catch (e) { Logger.log('✅ La préparation de demain tournera chaque jour vers 18 h.'); }
 }
 
 function preparerDemain() {
