@@ -214,9 +214,31 @@
     });
 
     // Exclure Type === 'Fixe' des dépenses variables (anti-double comptage)
+    // Les prêts aux amis (Type « Prêt ») ne sont pas des dépenses : ils sont suivis à part.
+    function estPret(d) {
+      const t = d.type.toLowerCase();
+      return t === 'prêt' || t === 'pret';
+    }
     const depensesVariables = allDepenses.filter(function (d) {
-      return d.type.toLowerCase() !== 'fixe';
+      return d.type.toLowerCase() !== 'fixe' && !estPret(d);
     });
+
+    // Prêts : montant positif = prêté, négatif = remboursé. Regroupés par personne (colonne Marchand).
+    const pretsParPersonne = {};
+    allDepenses.filter(estPret).forEach(function (d) {
+      const nom = d.marchand || 'Sans nom';
+      const k = nom.toLowerCase();
+      if (!pretsParPersonne[k]) pretsParPersonne[k] = { nom: nom, prete: 0, rembourse: 0, depuis: d.date };
+      const p = pretsParPersonne[k];
+      if (d.montant >= 0) p.prete = round2(p.prete + d.montant);
+      else p.rembourse = round2(p.rembourse - d.montant);
+      if (d.date && (!p.depuis || d.date < p.depuis)) p.depuis = d.date;
+    });
+    const prets = Object.keys(pretsParPersonne).map(function (k) {
+      const p = pretsParPersonne[k];
+      p.solde = round2(p.prete - p.rembourse);
+      return p;
+    }).sort(function (a, b) { return a.nom.localeCompare(b.nom, 'fr'); });
     const depensesMoisListe = depensesVariables.filter(function (d) {
       return d.dateObj && toYearMonth(d.dateObj) === currentYM;
     });
@@ -434,6 +456,7 @@
       totalBudgetsAlloues: totalBudgetsAlloues,
       nonAttribue: nonAttribue,
       allDepenses: depensesVariables,
+      prets: prets,
       depensesMois: depensesMoisListe,
       totalDepensesMois: totalDepensesMois,
       doublons: doublons,

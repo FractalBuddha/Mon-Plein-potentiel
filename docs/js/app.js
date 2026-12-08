@@ -524,6 +524,8 @@
           : '<p class="muted" style="margin:0;">Aucune dépense enregistrée ce mois-ci.</p>') +
       '</div>' +
 
+      renderPrets(d.prets) +
+
       (showCoussin
         ? '<div class="card">' +
             '<button class="accordion-btn" type="button" data-action="toggle-coussin">' +
@@ -547,6 +549,29 @@
     }
     lignes.push('Achat non prévu de plus de ' + F.formatMoney(v.seuilReflexion, false) + ' : on se donne 48 heures avant de décider.');
     return '<div class="card soon-card">' + lignes.map((l) => '<p style="margin:0 0 4px;font-size:0.92rem;">' + esc(l) + '</p>').join('') + '</div>';
+  }
+
+  /** Prêts aux amis : suivis à part, jamais comptés comme dépenses. */
+  function renderPrets(prets) {
+    if (!prets || !prets.length) return '';
+    return (
+      '<h3 class="section-title">🤝 Prêts aux amis</h3>' +
+      '<div class="card">' +
+        prets.map((p) => {
+          const etat = p.solde > 0.004
+            ? 'Reste à recevoir : ' + F.formatMoney(p.solde, true)
+            : 'Rien à recevoir selon ce qui est noté';
+          return (
+            '<div class="list-item"><div class="item-text">' +
+              '<div class="item-title">' + esc(p.nom) + '</div>' +
+              '<div class="item-meta">Prêté ' + esc(F.formatMoney(p.prete, true)) + ' · remboursé ' + esc(F.formatMoney(p.rembourse, true)) +
+                (p.depuis ? ' · depuis le ' + esc(formatDateShort(p.depuis)) : '') + '</div>' +
+            '</div><div class="item-amount muted" style="font-size:0.85rem;text-align:right;">' + esc(etat) + '</div></div>'
+          );
+        }).join('') +
+        '<p class="muted" style="margin:6px 0 0;font-size:0.85rem;">Les prêts ne sont pas comptés dans tes dépenses du mois.</p>' +
+      '</div>'
+    );
   }
 
   function renderCommun() {
