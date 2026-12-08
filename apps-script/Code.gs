@@ -623,7 +623,9 @@ function initialiserModele() {
         ['Restaurants et livraisons', '🍜', ''],
         ['Transport et essence', '🚲', ''],
         ['Loisirs', '🧗', ''],
-        ['Achats divers', '🛍️', '']
+        ['Achats divers', '🛍️', ''],
+        ['Santé et pharmacie', '💊', ''],
+        ['Maison', '🏠', '']
       ]
     },
     {
@@ -759,7 +761,7 @@ function initialiserModele() {
   if (shDep && shBud) {
     const catRule = SpreadsheetApp.newDataValidation().requireValueInRange(shBud.getRange('A2:A50'), true).build();
     shDep.getRange('D2:D500').setDataValidation(catRule);
-    const typeRule = SpreadsheetApp.newDataValidation().requireValueInList(['Courant', 'Ponctuel', 'Fixe'], true).build();
+    const typeRule = SpreadsheetApp.newDataValidation().requireValueInList(['Courant', 'Ponctuel', 'Fixe', 'Prêt'], true).build();
     shDep.getRange('F2:F500').setDataValidation(typeRule);
   }
 

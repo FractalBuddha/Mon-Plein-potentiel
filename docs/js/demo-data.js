@@ -50,7 +50,9 @@
         ['Restaurants et livraisons', '🍜', 120],
         ['Transport et essence', '🚲', 110],
         ['Loisirs', '🧗', 120],
-        ['Achats divers', '🛍️', 100]
+        ['Achats divers', '🛍️', 100],
+        ['Santé et pharmacie', '💊', 40],
+        ['Maison', '🏠', 40]
       ],
       Dépenses: [
         ['ID', 'Date', 'Marchand', 'Catégorie', 'Montant', 'Type', 'No facture', 'Détails', 'Fichier source'],
@@ -61,7 +63,9 @@
         ['D-105', dayInCurrentMonth(today, 5), 'Marché', 'Épicerie', 22.60, 'Courant', '', '', ''],
         ['D-091', dayInPrevMonth(today, 8), 'Épicerie du quartier', 'Épicerie', 71.30, 'Courant', 'FAC-001', '', ''],
         ['D-092', dayInPrevMonth(today, 14), 'Restaurant végé', 'Restaurants et livraisons', 31.50, 'Courant', '', '', ''],
-        ['D-093', dayInPrevMonth(today, 20), 'Quincaillerie', 'Achats divers', 18.40, 'Courant', '', '', '']
+        ['D-093', dayInPrevMonth(today, 20), 'Quincaillerie', 'Achats divers', 18.40, 'Courant', '', '', ''],
+        ['D-106', dayInCurrentMonth(today, 3), 'Ami fictif', '', 40, 'Prêt', '', 'Prêt fictif', ''],
+        ['D-094', dayInPrevMonth(today, 25), 'Ami fictif', '', -60, 'Prêt', '', 'Remboursement fictif', '']
       ],
       Prévus: [
         ['ID', 'Date', 'Type', 'Description', 'Montant min', 'Montant max', 'Statut'],
