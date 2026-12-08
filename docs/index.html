@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mon plein potentiel</title>
+  <meta name="description" content="Mémoire externe et compagnon doux pour la vie quotidienne.">
+  <meta name="theme-color" content="#3D6B5A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Mon plein potentiel">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body data-theme="sauge" data-text="normal">
+  <div id="app" class="app-shell">
+    <main id="view-root" class="view-root" aria-live="polite"></main>
+  </div>
+
+  <a id="btn-talk" class="btn-talk" href="https://claude.ai/projects" target="_blank" rel="noopener">🎙️ Parler à Claude</a>
+  <nav id="tabbar" class="tabbar" aria-label="Navigation principale"></nav>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-card" class="modal-card"></div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./js/demo-data.js"></script>
+  <script src="./js/finance.js"></script>
+  <script src="./js/api.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
