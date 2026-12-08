@@ -10,7 +10,16 @@
   const KEY_DEMO = 'mpp_demo_v2';
   const KEY_IMG = 'mpp_img_v1';
 
+  // Lien de démo à partager (?demo) : cet onglet reste en démo, sans toucher à la connexion enregistrée.
+  function demoForcee() {
+    try {
+      if (new URLSearchParams(window.location.search).has('demo')) sessionStorage.setItem('mpp_force_demo', '1');
+      return sessionStorage.getItem('mpp_force_demo') === '1';
+    } catch (_) { return false; }
+  }
+
   function loadConfig() {
+    if (demoForcee()) return { mode: 'demo', url: '', token: '' };
     try {
       const raw = localStorage.getItem(KEY_CONFIG);
       if (raw) return JSON.parse(raw);
