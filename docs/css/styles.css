@@ -760,3 +760,63 @@ body[data-theme="ocean"] .topbar { background: rgba(243, 247, 250, 0.94); }
 .thought-source { margin: 8px 0 0; font-size: 0.85rem; font-style: italic; opacity: 0.8; }
 
 .soon-card { background: var(--surface-soft); }
+
+
+/* ---------- Modules (étapes 2 à 7) ---------- */
+.subtabs-scroll { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.subtabs-scroll::-webkit-scrollbar { display: none; }
+.subtabs-scroll > * { flex: 0 0 auto; }
+
+.dom-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dom, #8A9A92); margin-right: 6px; vertical-align: middle; }
+.chip-dom.active { background: var(--dom); border-color: var(--dom); }
+.chip-dom.active .dom-dot { background: #FFFFFF; }
+.agenda-item { border-left: 3px solid var(--dom, transparent); padding-left: 10px; }
+.barre { text-decoration: line-through; opacity: 0.6; }
+
+.details-box p { margin: 0 0 6px; }
+.details-box a { color: var(--primary-text); font-weight: 600; }
+
+.moi-item { width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--border); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.moi-item:last-child { border-bottom: 0; }
+.moi-item .item-title, .moi-item .item-meta { display: block; }
+
+.citation { margin: 0 0 12px; padding-left: 12px; border-left: 3px solid var(--primary-soft); font-style: italic; }
+.citation footer { font-style: normal; font-size: 0.85rem; color: var(--text-muted); margin-top: 4px; }
+
+.rayon { margin: 10px 0 4px; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.epicerie-item { display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 6px 0; font: inherit; color: inherit; cursor: pointer; }
+.epicerie-item.coche { opacity: 0.55; text-decoration: line-through; }
+
+.relation-note { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.relation-note:last-child { border-bottom: 0; }
+
+.soir-card { border: 2px solid var(--primary-soft); }
+
+/* Thème du soir : sombre et calme, appliqué automatiquement à l'heure de la routine */
+body[data-soir="1"] {
+  --bg: #161B1A;
+  --surface: #1F2624;
+  --surface-soft: #242C2A;
+  --border: #2E3836;
+  --text: #DCE3E0;
+  --text-muted: #93A29C;
+  --primary: #7FA896;
+  --primary-soft: #2A3A34;
+  --primary-text: #B9D3C7;
+  --warn: #D9A066;
+  --warn-soft: #2F2A22;
+  --shadow: none;
+}
+body[data-soir="1"] .topbar { background: rgba(22, 27, 26, 0.94); }
+body[data-soir="1"] .chip.active, body[data-soir="1"] .btn-primary { color: #161B1A; }
+
+.repas-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+.repas-tile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 0 0 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.repas-photo { display: block; aspect-ratio: 4 / 3; background: var(--surface-soft) center / cover no-repeat; }
+.repas-photo-vide { display: flex; align-items: center; justify-content: center; font-size: 2rem; }
+.repas-nom { padding: 0 10px; font-weight: 600; font-size: 0.92rem; line-height: 1.25; }
+.repas-badge { position: absolute; top: 8px; left: 8px; background: var(--surface); color: var(--text-muted); font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.fiche-photo { aspect-ratio: 4 / 3; border-radius: var(--radius); background: var(--surface-soft) center / cover no-repeat; margin-bottom: 12px; }
+.fiche-liste { margin: 4px 0 0; padding-left: 20px; }
+.fiche-liste li { margin: 3px 0; }
+.field textarea { width: 100%; font: inherit; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); resize: vertical; }

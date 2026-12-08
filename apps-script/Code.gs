@@ -11,7 +11,7 @@
  */
 
 const EXCLUDED_SHEETS = ['Interface', 'Instructions', 'Résumé du mois'];
-const ALLOWED_REGLAGES = ['theme', 'taille_texte', 'afficher_coussin', 'ordre_tuiles'];
+const ALLOWED_REGLAGES = ['theme', 'taille_texte', 'afficher_coussin', 'ordre_tuiles', 'theme_soir'];
 
 /**
  * Menu personnalisé dans Google Sheets pour installer en 2 clics.
@@ -21,7 +21,10 @@ function onOpen() {
     .createMenu('☀️ Mon plein potentiel')
     .addItem('1. Initialiser les onglets et formules', 'initialiserModele')
     .addItem('2. Créer le lien magique 1-clic (téléphone)', 'afficherLienConnexion')
+    .addItem('3. Activer la préparation de demain (chaque jour vers 18 h)', 'installerDeclencheurs')
+    .addItem('Ajouter les nouvelles photos de repas (sans analyse)', 'importerPhotosRepas')
     .addSeparator()
+    .addItem('Préparer demain maintenant (météo, transport, agendas)', 'preparerDemain')
     .addItem('Régénérer la clé secrète (si téléphone perdu)', 'regenererCleSecrete')
     .addToUi();
 }
@@ -42,6 +45,9 @@ function doGet(e) {
     }
     if (action === 'image') {
       return jsonResponse_(getRandomImage_());
+    }
+    if (action === 'photo') {
+      return jsonResponse_(getPhotoRepas_(params.id));
     }
     if (action === 'data') {
       return jsonResponse_({ ok: true, data: getData_() });
@@ -91,6 +97,15 @@ function doPost(e) {
         break;
       case 'setAction':
         result = setAction_(body.id, body.statut);
+        break;
+      case 'setDemarche':
+        result = setDemarche_(body.id, body.etat, body.relancer);
+        break;
+      case 'setRepas':
+        result = setRepas_(body.id, body.nom, body.ingredients, body.etapes, body.notes);
+        break;
+      case 'toggleEpicerie':
+        result = toggleEpicerie_(body.id, body.coche);
         break;
       default:
         return jsonResponse_({ ok: false, error: 'Action d\'écriture non autorisée.' });
@@ -349,6 +364,122 @@ function setAction_(id, statut) {
   throw new Error('Action introuvable.');
 }
 
+/** Change l'état d'une démarche : À faire, En attente (avec date de relance) ou Fait. */
+function setDemarche_(id, etat, relancer) {
+  const sh = getSheetOrThrow_('Démarches');
+  const data = sh.getDataRange().getValues();
+  const headers = data[0].map(String);
+  const colId = findCol_(headers, ['ID']);
+  const colEtat = findCol_(headers, ['État', 'Etat']);
+  const colRel = findCol_(headers, ['Relancer le']);
+  if (colId === -1 || colEtat === -1) throw new Error('Colonnes Démarches introuvables.');
+  const val = ['À faire', 'En attente', 'Fait'].indexOf(etat) !== -1 ? etat : 'À faire';
+  const rel = (val === 'En attente' && /^\d{4}-\d{2}-\d{2}$/.test(String(relancer || ''))) ? relancer : '';
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][colId]).trim() === String(id).trim()) {
+      sh.getRange(i + 1, colEtat + 1).setValue(val);
+      if (colRel !== -1) sh.getRange(i + 1, colRel + 1).setValue(rel);
+      return { id: id, etat: val, relancer: rel };
+    }
+  }
+  throw new Error('Démarche introuvable.');
+}
+
+/** Modifie la fiche d'un repas : nom, ingrédients et étapes (une ligne chacun). */
+function setRepas_(id, nom, ingredients, etapes, notes) {
+  const sh = getSheetOrThrow_('Repas');
+  const data = sh.getDataRange().getValues();
+  const headers = data[0].map(String);
+  const col = function (n) { return findCol_(headers, [n]); };
+  if (col('ID') === -1) throw new Error('Colonnes Repas introuvables.');
+  const clean = function (v, max) { return String(v === undefined || v === null ? '' : v).slice(0, max); };
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][col('ID')]).trim() === String(id).trim()) {
+      if (col('Nom') !== -1 && nom) sh.getRange(i + 1, col('Nom') + 1).setValue(clean(nom, 200));
+      if (col('Ingrédients') !== -1) sh.getRange(i + 1, col('Ingrédients') + 1).setValue(clean(ingredients, 5000));
+      if (col('Étapes') !== -1) sh.getRange(i + 1, col('Étapes') + 1).setValue(clean(etapes, 10000));
+      if (col('Notes') !== -1) sh.getRange(i + 1, col('Notes') + 1).setValue(clean(notes, 2000));
+      if (col('Analysé') !== -1 && (ingredients || etapes)) sh.getRange(i + 1, col('Analysé') + 1).setValue('oui');
+      return { id: id };
+    }
+  }
+  throw new Error('Repas introuvable.');
+}
+
+/** Miniature d'une photo de repas, seulement si elle est dans le dossier « dossier_repas ». */
+function getPhotoRepas_(fileId) {
+  try {
+    const folderId = String(getReglageValue_('dossier_repas') || '').trim();
+    if (!folderId || !fileId) return { ok: false, error: 'Photo non disponible.' };
+    const file = DriveApp.getFileById(String(fileId).trim());
+    const parents = file.getParents();
+    let inFolder = false;
+    while (parents.hasNext()) { if (parents.next().getId() === folderId) { inFolder = true; break; } }
+    if (!inFolder) return { ok: false, error: 'Photo hors du dossier des repas.' };
+    let blob = null;
+    try { blob = file.getThumbnail(); } catch (_) { blob = null; }
+    if (!blob && file.getSize() <= 750 * 1024) blob = file.getBlob();
+    if (!blob) return { ok: false, error: 'Photo trop lourde.' };
+    return { ok: true, dataUrl: 'data:' + (blob.getContentType() || 'image/jpeg') + ';base64,' + Utilities.base64Encode(blob.getBytes()) };
+  } catch (err) {
+    return { ok: false, error: String(err && err.message ? err.message : err) };
+  }
+}
+
+/** Ajoute une ligne « à décrire » par nouvelle photo du dossier des repas. Aucune analyse d'image ici. */
+function importerPhotosRepas() {
+  const folderId = String(getReglageValue_('dossier_repas') || '').trim();
+  const ui = SpreadsheetApp.getUi();
+  if (!folderId) { ui.alert('Indique l\'ID du dossier des photos dans Réglages, ligne dossier_repas.'); return; }
+  const sh = getSheetOrThrow_('Repas');
+  const data = sh.getDataRange().getValues();
+  const headers = data[0].map(String);
+  const cPhoto = findCol_(headers, ['Photo']);
+  const connues = {};
+  data.slice(1).forEach(function (r) { connues[String(r[cPhoto])] = true; });
+  const files = DriveApp.getFolderById(folderId).getFiles();
+  const tz = Session.getScriptTimeZone();
+  let n = data.length;
+  let ajoutees = 0;
+  while (files.hasNext()) {
+    const f = files.next();
+    if (f.getMimeType().indexOf('image/') !== 0 || connues[f.getId()]) continue;
+    n += 1;
+    const nom = f.getName().replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
+    const row = headers.map(function (h) {
+      switch (h) {
+        case 'ID': return 'RP-' + n;
+        case 'Nom': return /^(img|pxl|dsc|photo)\s?\d/i.test(nom) ? 'Photo à décrire' : nom;
+        case 'Photo': return f.getId();
+        case 'Ajouté le': return Utilities.formatDate(f.getDateCreated(), tz, 'yyyy-MM-dd');
+        case 'Source': return 'Photo';
+        case 'Analysé': return 'non';
+        default: return '';
+      }
+    });
+    sh.appendRow(row);
+    ajoutees += 1;
+  }
+  ui.alert(ajoutees + ' photo' + (ajoutees > 1 ? 's' : '') + ' ajoutée' + (ajoutees > 1 ? 's' : '') + ' au répertoire, à décrire plus tard.');
+}
+
+/** Coche ou décoche un article de la liste d'épicerie. */
+function toggleEpicerie_(id, coche) {
+  const sh = getSheetOrThrow_('Épicerie');
+  const data = sh.getDataRange().getValues();
+  const headers = data[0].map(String);
+  const colId = findCol_(headers, ['ID']);
+  const colCoche = findCol_(headers, ['Coché']);
+  if (colId === -1 || colCoche === -1) throw new Error('Colonnes Épicerie introuvables.');
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][colId]).trim() === String(id).trim()) {
+      sh.getRange(i + 1, colCoche + 1).setValue(coche ? 'oui' : 'non');
+      return { id: id, coche: Boolean(coche) };
+    }
+  }
+  throw new Error('Article introuvable.');
+}
+
 function setReglage_(cle, valeur) {
   if (ALLOWED_REGLAGES.indexOf(cle) === -1) {
     throw new Error('Réglage non modifiable depuis l\'app : ' + cle);
@@ -517,6 +648,26 @@ function initialiserModele() {
         ['P-1', 1, 'Une seule chose à la fois : la prochaine action suffit pour aujourd\'hui.', Utilities.formatDate(new Date(), 'America/Toronto', 'yyyy-MM-dd'), 'Conseil de Sélian']
       ]
     },
+    { name: 'Ressentis', color: '#E6A23C', headers: ['Mois', 'Texte'], rows: [] },
+    { name: 'Commun fixes', color: '#6C7A89', headers: ['ID', 'Nom', 'Montant', 'Taux taxe (%)', 'Jour paiement', 'Notes'], rows: [] },
+    { name: 'Commun dépenses', color: '#4A90A4', headers: ['ID', 'Date', 'Marchand', 'Catégorie', 'Montant', 'Source', 'Détails'], rows: [] },
+    { name: 'Commun comptes', color: '#7F8C8D', headers: ['ID', 'Nom', 'Type', 'Solde', 'Échéance', 'Notes'],
+      rows: [['CC-1', 'Compte conjoint', 'Compte', '', '', ''], ['CC-2', 'Carte commune', 'Carte', '', '', 'Pas de paiement automatique'], ['CC-3', 'Surplus accumulé', 'Surplus', '', '', 'À décider à deux']] },
+    { name: 'Objectifs', color: '#5B8A72', headers: ['ID', 'Nom', 'Cible', 'Actuel', 'Échéance', 'Notes'], rows: [] },
+    { name: 'Placements', color: '#5B8A72', headers: ['ID', 'Nom', 'Type', 'Valeur', 'Date', 'Notes'], rows: [] },
+    { name: 'Démarches', color: '#5A6E65', headers: ['ID', 'Ordre', 'Titre', 'Type', 'Quoi faire', 'Qui appeler', 'Numéro', 'Quoi dire', 'État', 'Relancer le', 'Source'], rows: [] },
+    { name: 'Calendriers', color: '#3B7A9E', headers: ['Domaine', 'Couleur', 'ID calendrier'],
+      rows: [['Travail', '#3D7394', ''], ['Finances', '#8C6A4A', ''], ['Spiritualité', '#6E5B9A', ''], ['Sport', '#3B7A57', ''], ['Alimentation', '#B86B27', '']] },
+    { name: 'Météo', color: '#3D7394', headers: ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher'], rows: [] },
+    { name: 'Méditations', color: '#6E5B9A', headers: ['Date', 'Minutes', 'Version', 'Notes'], rows: [] },
+    { name: 'Citations', color: '#6E5B9A', headers: ['ID', 'Texte', 'Livre', 'Chapitre', 'Page'], rows: [] },
+    { name: 'Sport', color: '#3B7A57', headers: ['Date', 'Activité', 'Version', 'Minutes', 'Notes'], rows: [] },
+    { name: 'Repas', color: '#B86B27', headers: ['ID', 'Nom', 'Description', 'Photo', 'Ingrédients', 'Étapes', 'Notes', 'Ajouté le', 'Source', 'Analysé'], rows: [] },
+    { name: 'Plan semaine', color: '#B86B27', headers: ['Date', 'Moment', 'Repas', 'Notes'], rows: [] },
+    { name: 'Épicerie', color: '#B86B27', headers: ['ID', 'Article', 'Rayon', 'Magasin', 'Coché', 'Nouveauté'], rows: [] },
+    { name: 'Relation', color: '#C27BA0', headers: ['ID', 'Date', 'Voix', 'Texte', 'Reformulation', 'Statut'], rows: [] },
+    { name: 'Sommeil', color: '#607D8B', headers: ['Date', 'Médicament', 'Coucher', 'Lever', 'Qualité', 'Notes'], rows: [] },
+    { name: 'Programmation', color: '#607D8B', headers: ['Date', 'Minutes', 'Heure de fin', 'Notes'], rows: [] },
     {
       name: 'Instructions',
       color: '#5C6BC0',
@@ -538,7 +689,22 @@ function initialiserModele() {
         ['afficher_coussin', 'non', 'oui ou non (section repliée dans Finances)'],
         ['seuil_jours_coussin', '30', 'Nombre minimal de jours d\'historique avant d\'estimer la durée du coussin'],
         ['lien_claude', 'https://claude.ai/projects', 'Lien exact du projet Claude (bouton Parler à Claude)'],
+        ['part_moi', '60', 'Part de la contribution au compte conjoint, en %'],
+        ['nom_partenaire', '', 'Nom affiché dans Commun et Relation'],
+        ['date_paye_connue', '', 'Une date de paye passée (AAAA-MM-JJ), pour repérer les mois à trois payes'],
+        ['seuil_achat_reflexion', '50', 'Achat non prévu au-delà duquel on propose 48 h de réflexion'],
+        ['heure_preparer_demain', '18:00', 'Heure où Aujourd\'hui montre demain'],
+        ['heure_routine_soir', '21:00', 'Heure de la routine du soir (thème sombre)'],
+        ['theme_soir', 'auto', 'auto ou non'],
+        ['objectif_escalade_semaine', '2', 'Séances d\'escalade visées par semaine'],
+        ['repere_programmation_h', '', 'Repère hebdomadaire de programmation, en heures'],
+        ['meteo_latitude', '', 'Latitude pour la météo (jamais dans le dépôt GitHub)'],
+        ['meteo_longitude', '', 'Longitude pour la météo'],
+        ['heure_arrivee_travail', '08:00', 'Heure d\'arrivée visée les jours de travail'],
+        ['duree_matin_min', '70', 'Minutes entre le lever et le départ (méditation comprise)'],
+        ['duree_sommeil_min', '480', 'Durée de sommeil visée, en minutes'],
         ['dossier_belles_images', '', 'ID du dossier Google Drive Belles images'],
+        ['dossier_repas', '', 'ID du dossier Drive des photos de repas (Alimentation > Repas faits)'],
         ['url_pwa', 'https://fractalbuddha.github.io/Mon-Plein-potentiel/', 'URL GitHub Pages de la PWA (pour générer le lien de connexion)']
       ]
     }
@@ -634,4 +800,153 @@ function regenererCleSecrete() {
   const newToken = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
   props.setProperty('API_TOKEN', newToken);
   SpreadsheetApp.getUi().alert('Nouvelle clé générée :\n\n' + newToken + '\n\nL\'ancienne clé ne fonctionne plus.');
+}
+
+
+/* ============================================================================
+ * PRÉPARER DEMAIN (déclencheur horaire gratuit, sans intelligence artificielle)
+ * Météo Open-Meteo (gratuite, sans clé), transport suggéré, lever et coucher conseillés,
+ * et import des agendas Google listés dans l'onglet Calendriers. À VÉRIFIER à l'usage.
+ * ========================================================================== */
+
+function installerDeclencheurs() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'preparerDemain') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('preparerDemain').timeBased().everyDays(1).atHour(17).nearMinute(45).create();
+  SpreadsheetApp.getUi().alert('✅ La préparation de demain tournera chaque jour vers 18 h.');
+}
+
+function preparerDemain() {
+  try { importerAgendas_(); } catch (err) { console.warn('Agendas : ' + err); }
+  try { calculerMeteo_(); } catch (err) { console.warn('Météo : ' + err); }
+}
+
+function hhmm_(min) {
+  const m = ((Math.round(min) % 1440) + 1440) % 1440;
+  return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2);
+}
+function minutesOf_(v) {
+  if (v instanceof Date) return v.getHours() * 60 + v.getMinutes();
+  const m = /^(\d{1,2})[:h ]?(\d{2})?/.exec(String(v || '').trim());
+  return m ? Number(m[1]) * 60 + Number(m[2] || 0) : null;
+}
+
+function resumeMeteo_(code) {
+  if (code === 0) return 'Ensoleillé';
+  if (code <= 3) return 'Nuageux par moments';
+  if (code <= 48) return 'Brouillard';
+  if (code <= 67 || (code >= 80 && code <= 82)) return 'Pluie';
+  if (code <= 77 || code === 85 || code === 86) return 'Neige';
+  return 'Orages';
+}
+
+/** Même règle que suggererTransport() dans docs/js/vie.js. */
+function suggererTransport_(max, precip, chargeLourde) {
+  if (chargeLourde) return { mode: 'voiture', minutes: 20, raison: 'des choses lourdes à transporter' };
+  if (precip >= 60) return { mode: 'voiture', minutes: 20, raison: 'pluie ou neige probable' };
+  if (max < -15) return { mode: 'voiture', minutes: 20, raison: 'grand froid' };
+  if (max >= 5 && max <= 28 && precip <= 30) return { mode: 'marche', minutes: 30, raison: 'beau temps' };
+  if (max >= 2 && precip <= 30) return { mode: 'vélo', minutes: 15, raison: 'temps frais mais sec' };
+  return { mode: 'voiture', minutes: 20, raison: 'temps incertain' };
+}
+
+function lireAgendaDuJour_(isoDate) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Agenda');
+  if (!sh || sh.getLastRow() < 2) return [];
+  const tz = Session.getScriptTimeZone();
+  const data = sh.getDataRange().getValues();
+  const h = data[0].map(String);
+  const cDate = findCol_(h, ['Date']), cHeure = findCol_(h, ['Heure']), cNotes = findCol_(h, ['Notes']),
+    cDom = findCol_(h, ['Domaine']), cStatut = findCol_(h, ['Statut']), cTitre = findCol_(h, ['Titre']);
+  return data.slice(1).map(function (r) {
+    const d = r[cDate] instanceof Date ? Utilities.formatDate(r[cDate], tz, 'yyyy-MM-dd') : String(r[cDate]).slice(0, 10);
+    return { date: d, heure: cHeure !== -1 ? minutesOf_(r[cHeure]) : null, notes: cNotes !== -1 ? String(r[cNotes]) : '',
+      titre: cTitre !== -1 ? String(r[cTitre]) : '', domaine: cDom !== -1 ? String(r[cDom]) : '', statut: cStatut !== -1 ? String(r[cStatut]) : '' };
+  }).filter(function (e) { return e.date === isoDate && e.statut.toLowerCase() !== 'annulé'; });
+}
+
+function calculerMeteo_() {
+  const lat = getReglageValue_('meteo_latitude');
+  const lon = getReglageValue_('meteo_longitude');
+  if (!lat || !lon) throw new Error('Latitude et longitude à remplir dans Réglages.');
+  const tz = Session.getScriptTimeZone();
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + encodeURIComponent(lat) + '&longitude=' + encodeURIComponent(lon) +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=2&timezone=' + encodeURIComponent(tz);
+  const json = JSON.parse(UrlFetchApp.fetch(url, { muteHttpExceptions: true }).getContentText());
+  if (!json.daily) throw new Error('Réponse météo inattendue.');
+
+  const arrivee = minutesOf_(getReglageValue_('heure_arrivee_travail') || '08:00');
+  const dureeMatin = Number(getReglageValue_('duree_matin_min') || 70);
+  const dureeSommeil = Number(getReglageValue_('duree_sommeil_min') || 480);
+
+  const lignes = json.daily.time.map(function (date, i) {
+    const max = Math.round(json.daily.temperature_2m_max[i]);
+    const min = Math.round(json.daily.temperature_2m_min[i]);
+    const precip = Number(json.daily.precipitation_probability_max[i] || 0);
+    const events = lireAgendaDuJour_(date);
+    const lourd = events.some(function (e) { return /lourd/i.test(e.notes); });
+    const t = suggererTransport_(max, precip, lourd);
+    const travail = events.filter(function (e) { return e.domaine === 'Travail' && e.heure !== null; })
+      .map(function (e) { return e.heure; }).sort(function (a, b) { return a - b; });
+    const cible = Math.min(arrivee, travail.length ? travail[0] - 10 : arrivee);
+    const depart = cible - t.minutes - 5;
+    const lever = depart - dureeMatin;
+    const coucher = lever - dureeSommeil;
+    return [date, resumeMeteo_(json.daily.weather_code[i]), max, min, precip, t.mode, t.raison, hhmm_(depart), hhmm_(lever), hhmm_(coucher)];
+  });
+
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Météo');
+  if (!sh) throw new Error('Onglet Météo introuvable.');
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+  sh.getRange(2, 1, lignes.length, lignes[0].length).setNumberFormat('@').setValues(lignes.map(function (l) { return l.map(String); }));
+}
+
+/** Importe les 30 prochains jours des agendas Google listés dans Calendriers (lignes « GA- » de l'onglet Agenda). */
+function importerAgendas_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const shCal = ss.getSheetByName('Calendriers');
+  const shAg = ss.getSheetByName('Agenda');
+  if (!shCal || !shAg) return;
+  const cals = shCal.getDataRange().getValues().slice(1).filter(function (r) { return r[0] && r[2]; });
+  if (!cals.length) return;
+  const tz = Session.getScriptTimeZone();
+
+  const data = shAg.getDataRange().getValues();
+  const h = data[0].map(String);
+  const cId = findCol_(h, ['ID']), cStatut = findCol_(h, ['Statut']);
+  const statuts = {};
+  const garder = [data[0]];
+  data.slice(1).forEach(function (r) {
+    if (String(r[cId]).indexOf('GA-') === 0) statuts[r[cId]] = r[cStatut];
+    else garder.push(r);
+  });
+
+  const debut = new Date(); const fin = new Date(debut.getTime() + 30 * 86400000);
+  const nouvelles = [];
+  cals.forEach(function (c) {
+    const cal = CalendarApp.getCalendarById(String(c[2]).trim());
+    if (!cal) return;
+    cal.getEvents(debut, fin).forEach(function (ev) {
+      const id = 'GA-' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, ev.getId() + ev.getStartTime().getTime())).slice(0, 10);
+      const row = h.map(function (col) {
+        switch (col) {
+          case 'ID': return id;
+          case 'Date': return Utilities.formatDate(ev.getStartTime(), tz, 'yyyy-MM-dd');
+          case 'Heure': return ev.isAllDayEvent() ? '' : Utilities.formatDate(ev.getStartTime(), tz, 'HH:mm');
+          case 'Titre': return ev.getTitle();
+          case 'Statut': return statuts[id] || 'À faire';
+          case 'Notes': return '';
+          case 'Domaine': return String(c[0]);
+          default: return '';
+        }
+      });
+      nouvelles.push(row);
+    });
+  });
+  const toutes = garder.concat(nouvelles);
+  shAg.clearContents();
+  shAg.getRange(1, 1, toutes.length, h.length).setNumberFormat('@').setValues(toutes.map(function (r) {
+    return r.map(function (v) { return v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v); });
+  }));
 }

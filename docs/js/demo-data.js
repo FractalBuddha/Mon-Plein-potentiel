@@ -73,7 +73,11 @@
         ['A-2', t, '17:00', 'Escalade de bloc', 'À faire', 'Séance courte de 30 minutes possible', 'Sport'],
         ['A-3', addDays(today, 1), '18:30', 'Programme fondamental', 'À faire', 'Au centre', 'Spiritualité'],
         ['A-4', addDays(today, 3), '10:00', 'Appel à la caisse', 'À faire', 'Voir la démarche', 'Finances'],
-        ['A-5', addDays(today, 9), '', 'Payer la carte commune', 'À faire', 'Pas de paiement automatique', 'Finances']
+        ['A-5', addDays(today, 4), '', 'Payer la carte commune', 'À faire', 'Pas de paiement automatique', 'Finances'],
+        ['A-6', addDays(today, 2), '13:00', 'Labo de physique', 'Annulé', 'Annulé cette semaine', 'Travail'],
+        ['A-7', addDays(today, 2), '17:30', 'Escalade de bloc', 'À faire', 'Vélo possible si sec', 'Sport'],
+        ['A-8', addDays(today, 5), '10:00', 'Méditation du dimanche', 'À faire', 'Au centre', 'Spiritualité'],
+        ['A-9', addDays(today, 6), '', 'Plan des repas de la semaine', 'À faire', '', 'Alimentation']
       ],
       Actions: [
         ['ID', 'Ordre', 'Action', 'Détail', 'Domaine', 'Statut'],
@@ -85,7 +89,120 @@
         ['ID', 'Date', 'Intention', 'Raison', 'Version minimale', 'Version pleine', 'Faite'],
         ['I-1', t, 'Méditer', 'pour être plus patient aujourd\'hui', '10 minutes', '40 minutes', ''],
         ['I-2', t, 'Bouger au travail', 'pour garder de l\'énergie l\'après-midi', '3 tractions', '3 tractions et 10 pompes', ''],
-        ['I-3', t, 'Pas d\'achat impulsif', 'pour garder de la marge ce mois-ci', 'attendre 48 h avant un achat de plus de 50 $', 'aucun achat non prévu', '']
+        ['I-3', t, 'Pas d\'achat impulsif', 'pour garder de la marge ce mois-ci', 'attendre 48 h avant un achat de plus de 50 $', 'aucun achat non prévu', ''],
+        ['I-4', addDays(today, -1), 'Méditer', 'pour arriver calme à la rencontre', '10 minutes', '40 minutes', 'minimale'],
+        ['I-5', addDays(today, -1), 'Ordinateur fermé à 21 h', 'pour mieux dormir', '22 h', '21 h', ''],
+        ['I-6', addDays(today, -2), 'Parole juste', 'rencontre difficile à 14 h', 'une pause avant de répondre', 'écouter jusqu\'au bout', 'pleine']
+      ],
+      Ressentis: [
+        ['Mois', 'Texte'],
+        [isoDate(new Date(today.getFullYear(), today.getMonth() - 1, 1)).slice(0, 7), 'Ressenti fictif : l\'écran du matin aide à démarrer, je l\'ouvre moins le soir.']
+      ],
+      'Commun fixes': [
+        ['ID', 'Nom', 'Montant', 'Taux taxe (%)', 'Jour paiement', 'Notes'],
+        ['CF-1', 'Loyer', 1400, 0, 1, 'Montant fictif'],
+        ['CF-2', 'Électricité', 90, 14.975, 15, 'Versements égaux'],
+        ['CF-3', 'Internet', 60, 14.975, 20, ''],
+        ['CF-4', 'Assurance habitation', 35, 9, 5, '']
+      ],
+      'Commun dépenses': [
+        ['ID', 'Date', 'Marchand', 'Catégorie', 'Montant', 'Source', 'Détails'],
+        ['CD-1', dayInCurrentMonth(today, 2), 'Grande surface', 'Épicerie commune', 112.40, 'Carte commune', 'Riz 12,99 | Noix 18,49 | Conserves 14,20 | Fruits 22,10 | Légumes 31,40 | Fromage 13,22'],
+        ['CD-2', dayInCurrentMonth(today, 5), 'Épicerie du quartier', 'Épicerie commune', 58.75, 'Carte commune', ''],
+        ['CD-3', dayInCurrentMonth(today, 6), 'Quincaillerie', 'Maison', 26.30, 'Compte conjoint', '']
+      ],
+      'Commun comptes': [
+        ['ID', 'Nom', 'Type', 'Solde', 'Échéance', 'Notes'],
+        ['CC-1', 'Compte conjoint', 'Compte', 2150, '', 'Solde fictif'],
+        ['CC-2', 'Carte commune', 'Carte', 171.15, addDays(today, 4), 'Pas de paiement automatique'],
+        ['CC-3', 'Surplus accumulé', 'Surplus', 850, '', 'À décider à deux']
+      ],
+      Objectifs: [
+        ['ID', 'Nom', 'Cible', 'Actuel', 'Échéance', 'Notes'],
+        ['O-1', 'Mise de fonds maison', 40000, 12500, '2029-06-30', 'Montants fictifs'],
+        ['O-2', 'Remplacement de la voiture', 15000, 3200, '2028-12-31', '']
+      ],
+      Placements: [
+        ['ID', 'Nom', 'Type', 'Valeur', 'Date', 'Notes'],
+        ['PL-1', 'Épargne maison', 'Compte d\'épargne', 12500, t, 'Fictif'],
+        ['PL-2', 'Retraite', 'Fonds', 21000, t, 'Fictif']
+      ],
+      Démarches: [
+        ['ID', 'Ordre', 'Titre', 'Type', 'Quoi faire', 'Qui appeler', 'Numéro', 'Quoi dire', 'État', 'Relancer le', 'Source'],
+        ['DM-1', 1, 'Ouvrir le compte d\'épargne maison', 'Financière', 'Appeler avant midi pour prendre rendez-vous.', 'Conseiller à la caisse', '1 800 555-0100', 'Deux questions : les frais du compte et le délai d\'ouverture.', 'À faire', '', 'Plan financier (fictif)'],
+        ['DM-2', 2, 'Remboursement syndical de l\'escalade', 'Personnelle', 'Envoyer le reçu de l\'abonnement.', 'Syndicat', '', 'Demande de remboursement des activités physiques.', 'À faire', '', ''],
+        ['DM-3', 3, 'Vérifier l\'avis de cotisation', 'Financière', 'Comparer avec la déclaration.', '', '', '', 'En attente', addDays(today, 10), 'Plan financier (fictif)'],
+        ['DM-4', 4, 'Relancer la compagnie d\'assurance', 'Personnelle', 'Demander où en est le dossier.', 'Service à la clientèle', '1 800 555-0199', 'Numéro de dossier noté dans le Sheet.', 'En attente', addDays(today, -1), ''],
+        ['DM-5', 5, 'Mettre à jour le budget de l\'épicerie', 'Financière', '', '', '', '', 'Fait', '', '']
+      ],
+      Calendriers: [
+        ['Domaine', 'Couleur', 'ID calendrier'],
+        ['Travail', '#3D7394', ''],
+        ['Finances', '#8C6A4A', ''],
+        ['Spiritualité', '#6E5B9A', ''],
+        ['Sport', '#3B7A57', ''],
+        ['Alimentation', '#B86B27', '']
+      ],
+      Météo: [
+        ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher'],
+        [t, 'Ensoleillé', 9, 1, 10, 'marche', 'beau temps', '07:25', '06:15', '22:15'],
+        [addDays(today, 1), 'Pluie l\'après-midi', 6, 2, 70, 'voiture', 'pluie ou neige probable', '07:35', '06:25', '22:25']
+      ],
+      Méditations: [
+        ['Date', 'Minutes', 'Version', 'Notes'],
+        [addDays(today, -1), 15, 'minimale', 'Réveil tardif après une soirée de programmation'],
+        [addDays(today, -2), 40, 'pleine', ''],
+        [addDays(today, -3), 25, 'minimale', '']
+      ],
+      Citations: [
+        ['ID', 'Texte', 'Livre', 'Chapitre', 'Page']
+      ],
+      Sport: [
+        ['Date', 'Activité', 'Version', 'Minutes', 'Notes'],
+        [addDays(today, -2), 'Escalade', 'pleine', 90, ''],
+        [addDays(today, -1), 'Exercices au travail', 'minimale', 5, '3 tractions, 10 pompes'],
+        [addDays(today, -1), 'Yoga', 'minimale', 20, 'DVD, séance douce'],
+        [addDays(today, -6), 'Escalade', 'minimale', 30, 'Séance courte']
+      ],
+      Repas: [
+        ['ID', 'Nom', 'Description', 'Photo', 'Ingrédients', 'Étapes', 'Notes', 'Ajouté le', 'Source', 'Analysé'],
+        ['RP-1', 'Cari de lentilles et courge', 'Doux et réconfortant.', 'demo', 'Lentilles corail, 1 tasse\nCourge musquée, 2 tasses en cubes\nLait de coco, 1 boîte\nOignon, ail, gingembre\nPâte de cari, 2 c. à soupe\nRiz brun', 'Faire revenir l\'oignon, l\'ail et le gingembre.\nAjouter la pâte de cari, la courge et les lentilles.\nCouvrir d\'eau et de lait de coco, mijoter 25 minutes.\nServir sur le riz.', '', addDays(today, -20), 'Photo', 'oui'],
+        ['RP-2', 'Tofu croustillant et légumes rôtis', 'Tofu ferme, carottes, betteraves, sauce tahini.', 'demo', 'Tofu ferme\nCarottes\nBetteraves\nTahini, citron, ail', 'Rôtir les légumes 35 minutes à 425 °F.\nDorer le tofu à la poêle.\nNapper de sauce tahini.', '', addDays(today, -15), 'Fiche de recettes aimée', 'oui'],
+        ['RP-3', 'Chili aux haricots', 'Haricots noirs, maïs, poivrons, épices.', 'demo', 'Haricots noirs\nMaïs\nPoivrons\nTomates en dés\nCumin, paprika fumé', '', '', addDays(today, -8), 'Photo', 'oui'],
+        ['RP-4', 'Photo à décrire', '', 'demo', '', '', '', addDays(today, -1), 'Photo', 'non']
+      ],
+      'Plan semaine': [
+        ['Date', 'Moment', 'Repas', 'Notes'],
+        [t, 'Souper', 'Chili aux haricots', 'Reste pour le dîner'],
+        [addDays(today, 1), 'Souper', 'Cari de lentilles et courge', ''],
+        [addDays(today, 2), 'Souper', 'Soupe aux pois chiches et chou', 'Nouveauté'],
+        [addDays(today, 3), 'Souper', 'Tofu croustillant et légumes rôtis', '']
+      ],
+      Épicerie: [
+        ['ID', 'Article', 'Rayon', 'Magasin', 'Coché', 'Nouveauté'],
+        ['E-1', 'Lentilles corail', 'Vrac', 'Épicerie du quartier', 'non', 'non'],
+        ['E-2', 'Courge musquée', 'Fruits et légumes', 'Épicerie du quartier', 'non', 'non'],
+        ['E-3', 'Chou vert', 'Fruits et légumes', 'Épicerie du quartier', 'oui', 'non'],
+        ['E-4', 'Tofu ferme', 'Réfrigérés', 'Épicerie du quartier', 'non', 'non'],
+        ['E-5', 'Tempeh', 'Réfrigérés', 'Épicerie du quartier', 'non', 'oui'],
+        ['E-6', 'Riz brun (gros format)', 'Sec', 'Entrepôt', 'non', 'non'],
+        ['E-7', 'Noix mélangées (gros format)', 'Sec', 'Entrepôt', 'non', 'non']
+      ],
+      Relation: [
+        ['ID', 'Date', 'Voix', 'Texte', 'Reformulation', 'Statut'],
+        ['RL-1', addDays(today, -3), 'Selon moi', 'Demande fictive : ranger l\'ordinateur pendant le souper.', 'Du point de vue de l\'autre : le souper est un moment pour se parler, sans écran.', 'Devenue intention'],
+        ['RL-2', addDays(today, -3), 'Selon l\'autre', 'Version fictive de l\'autre personne, relue et acceptée.', '', 'Relu']
+      ],
+      Sommeil: [
+        ['Date', 'Médicament', 'Coucher', 'Lever', 'Qualité', 'Notes'],
+        [addDays(today, -1), 'oui', '23:40', '06:30', 'moyenne', 'Programmation tard'],
+        [addDays(today, -2), 'oui', '22:15', '06:20', 'bonne', ''],
+        [addDays(today, -3), 'non', '22:45', '07:00', 'bonne', 'Congé']
+      ],
+      Programmation: [
+        ['Date', 'Minutes', 'Heure de fin', 'Notes'],
+        [addDays(today, -1), 150, '23:20', ''],
+        [addDays(today, -2), 60, '21:30', '']
       ],
       Pensées: [
         ['ID', 'Ordre', 'Texte', 'Date ajout', 'Source'],
@@ -99,7 +216,16 @@
         ['taille_texte', 'normal', 'normal ou grand'],
         ['afficher_coussin', 'non', 'Afficher la carte repliée du coussin'],
         ['seuil_jours_coussin', '30', 'Jours minimaux d\'historique'],
-        ['lien_claude', 'https://claude.ai/projects', 'Projet Claude de l\'application']
+        ['lien_claude', 'https://claude.ai/projects', 'Projet Claude de l\'application'],
+        ['part_moi', '55', 'Part au compte conjoint, en % (fictif en démo)'],
+        ['nom_partenaire', 'l\'autre personne', 'Nom affiché dans Commun et Relation'],
+        ['date_paye_connue', addDays(today, -4), 'Une date de paye passée, pour repérer les mois à trois payes'],
+        ['seuil_achat_reflexion', '50', 'Achat non prévu au-delà duquel on propose 48 h de réflexion'],
+        ['heure_preparer_demain', '18:00', 'Heure où Aujourd\'hui montre demain'],
+        ['heure_routine_soir', '21:00', 'Heure de la routine du soir (thème sombre)'],
+        ['theme_soir', 'auto', 'auto ou non'],
+        ['objectif_escalade_semaine', '2', 'Séances d\'escalade visées par semaine'],
+        ['repere_programmation_h', '8', 'Repère hebdomadaire de programmation, en heures']
       ]
     };
   }

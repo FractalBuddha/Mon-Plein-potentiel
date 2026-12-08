@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'mon-plein-potentiel-';
-const CACHE_NAME = CACHE_PREFIX + 'v2';
+const CACHE_NAME = CACHE_PREFIX + 'v3';
 const ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const ASSETS = [
   './css/styles.css',
   './js/demo-data.js',
   './js/finance.js',
+  './js/vie.js',
   './js/api.js',
   './js/app.js',
   './icons/icon-192.png',

@@ -25,8 +25,19 @@
     histFrom: '',
     histTo: '',
     agendaShowDone: false,
-    autresActionsOpen: false
+    autresActionsOpen: false,
+    vie: null,
+    moiTab: '', // '' | spiritualite | sport | alimentation | relation | journal | sante
+    agendaDomaine: 'tout',
+    demarchesFiltre: 'toutes',
+    demarcheOuverte: '',
+    showAttente: false,
+    showFaites: false,
+    relationOpen: false,
+    repasOuvert: '',
+    photos: {}
   };
+  const V = window.Vie;
 
   const TABS = [
     { id: 'aujourdhui', icon: '☀️', label: 'Aujourd\'hui' },
@@ -77,21 +88,28 @@
   function setData(raw) {
     state.raw = raw;
     state.dash = F.computeDashboard(raw, new Date());
+    state.vie = V.computeVie(raw, state.dash);
     applyThemeFromReglages(state.dash.reglages);
+    // Le soir, à l'heure de la routine, l'application passe d'elle-même en thème sombre et calme
+    document.body.setAttribute('data-soir', state.vie.moment.themeSoir ? '1' : '0');
     render();
   }
 
   /* ========================================================================
    * ROUTAGE & BOUTON RETOUR ANDROID
    * ====================================================================== */
-  function navigate(section, budgetTab, push) {
+  function navigate(section, sub, push) {
     state.section = section || 'aujourdhui';
-    if (budgetTab) state.budgetTab = budgetTab;
-    const hash = '#' + state.section + (state.section === 'finances' ? '/' + state.budgetTab : '');
+    if (state.section === 'finances' && sub) state.budgetTab = sub;
+    if (state.section === 'moi') { state.moiTab = sub || ''; state.repasOuvert = ''; }
+    const hash = '#' + state.section +
+      (state.section === 'finances' ? '/' + state.budgetTab : '') +
+      (state.section === 'moi' && state.moiTab ? '/' + state.moiTab : '');
+    const st = { section: state.section, budgetTab: state.budgetTab, moiTab: state.moiTab };
     if (push) {
-      window.history.pushState({ section: state.section, budgetTab: state.budgetTab }, '', hash);
+      window.history.pushState(st, '', hash);
     } else {
-      window.history.replaceState({ section: state.section, budgetTab: state.budgetTab }, '', hash);
+      window.history.replaceState(st, '', hash);
     }
     window.scrollTo(0, 0);
     render();
@@ -101,6 +119,7 @@
     if (e.state && e.state.section) {
       state.section = e.state.section;
       if (e.state.budgetTab) state.budgetTab = e.state.budgetTab;
+      state.moiTab = e.state.moiTab || '';
     } else {
       state.section = 'aujourdhui';
     }
@@ -218,8 +237,16 @@
     const d = state.dash;
     const prenom = (d.reglages.prenom || '').trim();
     const pensee = d.pensees.length ? d.pensees[0] : null;
-    const prochaine = d.actionsAFaire[0];
-    const autres = d.actionsAFaire.slice(1);
+    const vie = state.vie;
+    // Prochaine action : d'abord les actions du jour, puis les démarches faisables aujourd'hui
+    const toutes = d.actionsAFaire.map((a) => ({ kind: 'action', id: a.id, texte: a.texte, detail: a.detail, domaine: a.domaine }))
+      .concat(vie.demarches.faisables.map((m) => ({
+        kind: 'demarche', id: m.id, texte: m.titre,
+        detail: [m.quoi, m.qui ? 'Qui : ' + m.qui + (m.numero ? ', ' + m.numero : '') : '', m.dire ? 'Quoi dire : ' + m.dire : ''].filter(Boolean).join(' '),
+        domaine: 'Démarches'
+      })));
+    const prochaine = toutes[0];
+    const autres = toutes.slice(1);
 
     const head =
       '<div class="home-header">' +
@@ -232,11 +259,15 @@
         '</div>' +
       '</div>';
 
-    const meteo =
-      '<div class="meteo-line">' +
-        '<span aria-hidden="true">🌤️</span>' +
-        '<span class="muted">Météo et transport suggéré : à venir (étape 4).</span>' +
-      '</div>';
+    const m = vie.meteo.aujourdhui;
+    const meteo = m
+      ? '<div class="meteo-line">' +
+          '<span aria-hidden="true">' + meteoIcone(m) + '</span>' +
+          '<span>' + esc(m.resume) + (m.max !== '' ? ', ' + esc(m.max) + ' °C' : '') +
+            (m.transport ? ' : <strong>' + esc(m.transport) + '</strong>' + (m.depart ? ', départ ' + esc(formatHeure(m.depart)) : '') : '') +
+          '</span>' +
+        '</div>'
+      : '<div class="meteo-line"><span aria-hidden="true">🌤️</span><span class="muted">Météo pas encore calculée pour aujourd\'hui.</span></div>';
 
     const action = prochaine
       ? '<section class="card next-action" aria-label="Prochaine action">' +
@@ -244,7 +275,7 @@
           '<p class="next-action-text">' + esc(prochaine.texte) + '</p>' +
           (prochaine.detail ? '<p class="next-action-detail">' + esc(prochaine.detail) + '</p>' : '') +
           '<div class="next-action-row">' +
-            '<button type="button" class="btn-primary" data-action-done="' + esc(prochaine.id) + '">C\'est fait</button>' +
+            '<button type="button" class="btn-primary" data-action-done="' + esc(prochaine.id) + '" data-kind="' + prochaine.kind + '">C\'est fait</button>' +
             (autres.length
               ? '<button type="button" class="btn-ghost" data-action="toggle-autres">' +
                   (state.autresActionsOpen ? 'Masquer les autres' : 'Voir les autres (' + autres.length + ')') +
@@ -284,7 +315,9 @@
         '</div>'
       : '';
 
-    const saillants = d.agendaAujourdhui.length
+    const rappels = [];
+    if (vie.commun.rappelCarte) rappels.push(vie.commun.rappelCarte);
+    const saillants = (d.agendaAujourdhui.length || rappels.length)
       ? '<h3 class="section-title">Points saillants</h3>' +
         '<div class="card">' +
           d.agendaAujourdhui.map((a) =>
@@ -297,7 +330,32 @@
               '</div>' +
             '</div>'
           ).join('') +
+          rappels.map((r) => '<div class="list-item"><div class="item-left"><span class="item-time">·</span><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(r) + '</div></div></div></div>').join('') +
         '</div>'
+      : '';
+
+    const demain = vie.meteo.demain;
+    const preparer = vie.moment.preparerDemain && demain
+      ? '<h3 class="section-title">Préparer demain</h3>' +
+        '<div class="card">' +
+          '<p style="margin:0 0 6px;"><span aria-hidden="true">' + meteoIcone(demain) + '</span> ' + esc(demain.resume) +
+            (demain.max !== '' ? ', ' + esc(demain.min) + ' à ' + esc(demain.max) + ' °C' : '') + '.</p>' +
+          (demain.transport ? '<p style="margin:0 0 6px;">Transport suggéré : <strong>' + esc(demain.transport) + '</strong>' + (demain.raison ? ' (' + esc(demain.raison) + ')' : '') + (demain.depart ? ', départ ' + esc(formatHeure(demain.depart)) : '') + '.</p>' : '') +
+          ((demain.lever || demain.coucher)
+            ? '<p style="margin:0;">Coucher conseillé ce soir : <strong>' + esc(formatHeure(demain.coucher)) + '</strong>. Lever : <strong>' + esc(formatHeure(demain.lever)) + '</strong>.</p>'
+            : '') +
+        '</div>'
+      : '';
+
+    const soir = vie.moment.estSoir
+      ? '<section class="card soir-card">' +
+          '<p class="card-label">Fin de journée</p>' +
+          '<p style="margin:0 0 8px;">C\'est l\'heure de la routine du soir. Si tu veux, raconte ta journée à Claude : cinq à dix minutes, puis il te propose les changements un par un.</p>' +
+          (d.intentions.length
+            ? '<p class="sub-note" style="margin:0 0 8px;">Intentions du jour : ' + d.intentions.map((i) => esc(i.texte) + ' (' + (i.faite ? esc(i.faite) : 'pas cochée') + ')').join(', ') + '.</p>'
+            : '') +
+          '<p style="margin:0;">Ensuite, on pose le téléphone et on prend un livre. 📖</p>' +
+        '</section>'
       : '';
 
     const chiffre =
@@ -314,11 +372,20 @@
         '</div>'
       : '';
 
-    return head + renderDemoBanner() + meteo + action + intentions + saillants + chiffre + penseeHtml +
+    return head + renderDemoBanner() + meteo + soir + action + intentions + saillants + preparer + chiffre + penseeHtml +
       '<p class="sub-note" style="text-align:center;margin-top:18px;">' +
         '<span class="sync-dot ' + (state.syncing ? 'syncing' : '') + '"></span>' +
         (Api.isLive() ? (state.syncing ? 'Synchronisation...' : 'Connecté à ton Google Sheet') : 'Données de démonstration locales') +
       '</p>';
+  }
+
+  function meteoIcone(m) {
+    const r = String((m && m.resume) || '').toLowerCase();
+    if (r.indexOf('neige') !== -1) return '🌨️';
+    if (r.indexOf('pluie') !== -1 || r.indexOf('averse') !== -1) return '🌧️';
+    if (r.indexOf('nuag') !== -1 || r.indexOf('couvert') !== -1) return '☁️';
+    if (r.indexOf('soleil') !== -1 || r.indexOf('dégagé') !== -1) return '☀️';
+    return '🌤️';
   }
 
   function formatHeure(h) {
@@ -330,10 +397,12 @@
   /* ---- 2. SECTION BUDGET ---- */
   function renderBudgetSection() {
     const tabs = [
-      { id: 'apercu', label: 'Aperçu' },
-      { id: 'budget', label: 'Budget' },
+      { id: 'apercu', label: 'Le mois' },
+      { id: 'budget', label: 'Enveloppes' },
       { id: 'fixes', label: 'Fixes' },
-      { id: 'historique', label: 'Historique' }
+      { id: 'historique', label: 'Historique' },
+      { id: 'commun', label: 'Commun' },
+      { id: 'longterme', label: 'Long terme' }
     ];
 
     let body = '';
@@ -341,14 +410,16 @@
     else if (state.budgetTab === 'budget') body = renderBudgetCategories();
     else if (state.budgetTab === 'fixes') body = renderBudgetFixes();
     else if (state.budgetTab === 'historique') body = renderBudgetHistorique();
+    else if (state.budgetTab === 'commun') body = renderCommun();
+    else if (state.budgetTab === 'longterme') body = renderLongTerme();
 
     return (
       '<header class="topbar">' +
         '<div class="topbar-row">' +
-          '<h2 class="topbar-title topbar-title-left">Finances · le mois</h2>' +
+          '<h2 class="topbar-title topbar-title-left">Finances</h2>' +
           '<div class="header-icons">' + talkIcon() + '</div>' +
         '</div>' +
-        '<div class="subtabs">' +
+        '<div class="subtabs subtabs-scroll">' +
           tabs.map((t) =>
             '<button type="button" class="subtab ' + (state.budgetTab === t.id ? 'active' : '') + '" data-btab="' + t.id + '">' + t.label + '</button>'
           ).join('') +
@@ -405,6 +476,10 @@
           : '') +
       '</div>' +
 
+      (state.vie.bilanFinances
+        ? '<div class="card"><p class="card-label">Le point de la semaine</p><p style="margin:0;">' + esc(state.vie.bilanFinances) + '</p></div>'
+        : '') +
+      renderPayes() +
       (d.doublons.length > 0
         ? '<div class="card alert-card">⚠️ Doublon possible détecté (' + esc(d.doublons[0].a) + ' / ' + esc(d.doublons[0].b) + ' · ' + esc(F.formatMoney(d.doublons[0].montant, true)) + '). Tu peux demander à Claude de vérifier.</div>'
         : '') +
@@ -463,10 +538,77 @@
     );
   }
 
+  function renderPayes() {
+    const v = state.vie;
+    const lignes = [];
+    if (v.payesDuMois && v.payesDuMois.length) {
+      lignes.push('Payes ce mois-ci : ' + v.payesDuMois.map(formatDateShort).join(', ') + '.');
+      if (v.payesDuMois.length >= 3) lignes.push('Mois à trois payes : le budget compte deux payes, la troisième peut aller directement à l\'épargne maison.');
+    }
+    lignes.push('Achat non prévu de plus de ' + F.formatMoney(v.seuilReflexion, false) + ' : on se donne 48 heures avant de décider.');
+    return '<div class="card soon-card">' + lignes.map((l) => '<p style="margin:0 0 4px;font-size:0.92rem;">' + esc(l) + '</p>').join('') + '</div>';
+  }
+
+  function renderCommun() {
+    const c = state.vie.commun;
+    return (
+      '<div class="card card-hero">' +
+        '<p class="card-label">Compte conjoint</p>' +
+        '<p class="big-amount">' + esc(F.formatMoney(c.compte ? c.compte.solde : 0, false)) + '</p>' +
+        '<p class="sub-note">Contribution au prorata : ' + c.partMoi + ' % pour moi, ' + c.partAutre + ' % pour ' + esc(c.nomPartenaire) + '.</p>' +
+      '</div>' +
+      (c.rappelCarte ? '<div class="card alert-card">' + esc(c.rappelCarte) + '</div>' : '') +
+      (c.carte
+        ? '<div class="card"><div class="list-item"><div class="item-left"><span class="item-icon">💳</span><div class="item-text"><div class="item-title">' + esc(c.carte.nom) + '</div><div class="item-meta">' +
+            (c.carte.echeance ? 'Échéance le ' + esc(formatDateShort(c.carte.echeance)) : '') + (c.carte.notes ? ' · ' + esc(c.carte.notes) : '') +
+          '</div></div></div><div class="item-amount">' + esc(F.formatMoney(c.carte.solde, true)) + '</div></div></div>'
+        : '') +
+      (c.surplus
+        ? '<div class="card"><div class="list-item"><div class="item-left"><span class="item-icon">🫙</span><div class="item-text"><div class="item-title">' + esc(c.surplus.nom) + '</div><div class="item-meta">C\'est à vous deux de décider quoi en faire.</div></div></div><div class="item-amount">' + esc(F.formatMoney(c.surplus.solde, false)) + '</div></div></div>'
+        : '') +
+      '<h3 class="section-title">Dépenses fixes communes</h3>' +
+      '<div class="card">' +
+        (c.fixes.length ? c.fixes.map((fx) =>
+          '<div class="list-item"><div class="item-text"><div class="item-title">' + esc(fx.nom) + '</div><div class="item-meta">' + (fx.jourPaiement ? 'jour ' + esc(fx.jourPaiement) : '') + '</div></div><div class="item-amount">' + esc(F.formatMoney(fx.montantTTC, true)) + '</div></div>'
+        ).join('') : '<p class="muted" style="margin:0;">Aucune dépense fixe commune.</p>') +
+        '<div class="list-item"><strong>Total</strong><strong>' + esc(F.formatMoney(c.totalFixes, true)) + '</strong></div>' +
+      '</div>' +
+      '<h3 class="section-title">Ce mois-ci</h3>' +
+      '<div class="card">' +
+        '<div class="list-item"><span class="muted">Épicerie commune</span><strong>' + esc(F.formatMoney(c.totalEpicerieMois, true)) + '</strong></div>' +
+        (c.depensesMois.length ? c.depensesMois.map((x) => renderExpenseRow(Object.assign({ icone: x.source.toLowerCase().indexOf('carte') !== -1 ? '💳' : '🏦' }, x))).join('') : '<p class="muted" style="margin:0;">Aucune dépense commune ce mois-ci.</p>') +
+      '</div>'
+    );
+  }
+
+  function renderLongTerme() {
+    const lt = state.vie.longTerme;
+    return (
+      '<h3 class="section-title">Objectifs</h3>' +
+      '<div class="card">' +
+        (lt.objectifs.length ? lt.objectifs.map((o) =>
+          '<div class="budget-row">' +
+            '<div class="budget-row-top"><strong>' + esc(o.nom) + '</strong><span><strong>' + esc(F.formatMoney(o.actuel, false)) + '</strong> <span class="muted">/ ' + esc(F.formatMoney(o.cible, false)) + '</span></span></div>' +
+            '<div class="progress-track"><div class="progress-fill" style="width:' + o.pct + '%;"></div></div>' +
+            '<div class="item-meta" style="margin-top:4px;">' + (o.echeance ? 'Échéance visée : ' + esc(formatDateShort(o.echeance)) + ' ' + esc(o.echeance.slice(0, 4)) : '') + (o.notes ? ' · ' + esc(o.notes) : '') + '</div>' +
+          '</div>'
+        ).join('') : '<p class="muted" style="margin:0;">Les objectifs du plan financier viendront ici.</p>') +
+      '</div>' +
+      '<h3 class="section-title">Placements</h3>' +
+      '<div class="card">' +
+        (lt.placements.length ? lt.placements.map((pl) =>
+          '<div class="list-item"><div class="item-text"><div class="item-title">' + esc(pl.nom) + '</div><div class="item-meta">' + esc(pl.type) + (pl.date ? ' · relevé du ' + esc(formatDateShort(pl.date)) : '') + '</div></div><div class="item-amount">' + esc(F.formatMoney(pl.valeur, false)) + '</div></div>'
+        ).join('') + '<div class="list-item"><strong>Total</strong><strong>' + esc(F.formatMoney(lt.totalPlacements, false)) + '</strong></div>'
+        : '<p class="muted" style="margin:0;">Aucun placement noté.</p>') +
+      '</div>' +
+      '<p class="sub-note">Les étapes du plan financier deviennent des Démarches.</p>'
+    );
+  }
+
   function renderBudgetCategories() {
     const d = state.dash;
     return (
-      '<p class="sub-note" style="margin-bottom:10px;">Touche une catégorie pour ajuster ton montant mensuel.</p>' +
+      '<p class="sub-note" style="margin-bottom:10px;">Touche une enveloppe pour ajuster son montant mensuel.</p>' +
       '<div class="card">' +
         d.budgets.map((b) => (
           '<div class="budget-row" data-edit-budget="' + esc(b.categorie) + '">' +
@@ -620,86 +762,361 @@
     );
   }
 
-  /* ---- 3. SECTION À PRÉVOIR ---- */
+  /* ---- 3. AGENDA ---- */
+  function couleurDomaine(dom) {
+    const c = state.vie.calendriers.find((x) => x.domaine === dom);
+    return c ? c.couleur : '#8A9A92';
+  }
+
   function renderAgendaSection() {
     const d = state.dash;
     const now = d.now;
-    const in7 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
-    const todo = d.agenda.filter((a) => a.statut.toLowerCase() !== 'fait');
-    const done = d.agenda.filter((a) => a.statut.toLowerCase() === 'fait');
-    const cetteSemaine = todo.filter((a) => !a.dateObj || a.dateObj <= in7);
-    const plusTard = todo.filter((a) => a.dateObj && a.dateObj > in7);
+    const today = F.isoOf(now);
+    const limite = F.isoOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14));
+    const filtre = state.agendaDomaine;
+    const items = d.agenda.filter((a) => filtre === 'tout' || a.domaine === filtre);
+    const aVenir = items.filter((a) => a.date >= today && a.date <= limite && a.statut.toLowerCase() !== 'fait');
+    const plusTard = items.filter((a) => a.date > limite && a.statut.toLowerCase() !== 'fait');
+    const faits = items.filter((a) => a.statut.toLowerCase() === 'fait');
+
+    const parJour = {};
+    aVenir.forEach((a) => { (parJour[a.date] = parJour[a.date] || []).push(a); });
 
     function rowHtml(a, isDone) {
+      const annule = a.statut.toLowerCase() === 'annulé';
       return (
-        '<div class="list-item">' +
-          '<div class="item-text">' +
-            '<div class="item-title" style="' + (isDone ? 'text-decoration:line-through;opacity:0.6;' : '') + '">' + esc(a.titre) + '</div>' +
-            '<div class="item-meta">' + esc(formatDateShort(a.date)) + (a.heure ? ', ' + esc(formatHeure(a.heure)) : '') +
-              (a.domaine ? ' · ' + esc(a.domaine) : '') + (a.notes ? ' · ' + esc(a.notes) : '') + '</div>' +
+        '<div class="list-item agenda-item" style="--dom:' + esc(couleurDomaine(a.domaine)) + ';">' +
+          '<div class="item-left">' +
+            '<span class="item-time">' + esc(formatHeure(a.heure) || '·') + '</span>' +
+            '<div class="item-text">' +
+              '<div class="item-title' + (annule || isDone ? ' barre' : '') + '">' + esc(a.titre) + (annule ? ' <span class="muted" style="font-weight:500;">(annulé)</span>' : '') + '</div>' +
+              '<div class="item-meta"><span class="dom-dot"></span>' + esc(a.domaine || 'Sans domaine') + (a.notes ? ' · ' + esc(a.notes) : '') + '</div>' +
+            '</div>' +
           '</div>' +
+          (annule ? '' :
           '<button type="button" class="btn-secondary btn-small" data-toggle-agenda="' + esc(a.id || a.titre) + '" data-next="' + (isDone ? 'À faire' : 'Fait') + '">' +
-            (isDone ? '↩ Remettre' : '✓ Fait') +
-          '</button>' +
+            (isDone ? '↩' : '✓') +
+          '</button>') +
         '</div>'
       );
     }
 
+    const chips = '<div class="chips subtabs-scroll">' +
+      '<button type="button" class="chip ' + (filtre === 'tout' ? 'active' : '') + '" data-agenda-dom="tout">Vue générale</button>' +
+      state.vie.calendriers.map((c) =>
+        '<button type="button" class="chip chip-dom ' + (filtre === c.domaine ? 'active' : '') + '" data-agenda-dom="' + esc(c.domaine) + '" style="--dom:' + esc(c.couleur) + ';"><span class="dom-dot"></span>' + esc(c.domaine) + '</button>'
+      ).join('') +
+    '</div>';
+
+    const jours = Object.keys(parJour).sort();
     return (
       pageHeader('Agenda') +
       renderDemoBanner() +
-      '<p class="sub-note">Première version : une liste simple. Les calendriers par domaine viendront à l\'étape 4.</p>' +
-      '<h3 class="section-title">Cette semaine</h3>' +
-      '<div class="card">' +
-        (cetteSemaine.length ? cetteSemaine.map((a) => rowHtml(a, false)).join('') : '<p class="muted" style="margin:0;">Rien d\'urgent cette semaine.</p>') +
-      '</div>' +
-      '<h3 class="section-title">Plus tard</h3>' +
-      '<div class="card">' +
-        (plusTard.length ? plusTard.map((a) => rowHtml(a, false)).join('') : '<p class="muted" style="margin:0;">Rien de prévu plus tard.</p>') +
-      '</div>' +
-      (done.length
-        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-done"><span>Terminés (' + done.length + ')</span><span>' + (state.agendaShowDone ? '▾' : '▸') + '</span></button>' +
-            (state.agendaShowDone ? '<div class="accordion-body">' + done.map((a) => rowHtml(a, true)).join('') + '</div>' : '') +
+      chips +
+      (jours.length
+        ? jours.map((j) =>
+            '<h3 class="section-title">' + esc(j === today ? 'Aujourd\'hui' : (V.jourNom(j) + ' ' + formatDateShort(j))) + '</h3>' +
+            '<div class="card">' + parJour[j].map((a) => rowHtml(a, false)).join('') + '</div>'
+          ).join('')
+        : '<div class="card"><p class="muted" style="margin:0;">Rien dans les deux prochaines semaines.</p></div>') +
+      (plusTard.length
+        ? '<h3 class="section-title">Plus tard</h3><div class="card">' + plusTard.map((a) => rowHtml(a, false)).join('') + '</div>'
+        : '') +
+      (faits.length
+        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-done"><span>Faits (' + faits.length + ')</span><span>' + (state.agendaShowDone ? '▾' : '▸') + '</span></button>' +
+            (state.agendaShowDone ? '<div class="accordion-body">' + faits.map((a) => rowHtml(a, true)).join('') + '</div>' : '') +
           '</div>'
-        : '')
+        : '') +
+      '<p class="sub-note">Un labo qui bouge ou qui est annulé : dis-le simplement à Claude (« labo de jeudi annulé »). Les rendez-vous ne bougent qu\'avec ton accord.</p>'
     );
   }
 
   /* ---- 4. DÉMARCHES ---- */
+  function renderDemarcheCard(m) {
+    const open = state.demarcheOuverte === m.id;
+    return (
+      '<div class="list-item list-item-clickable demarche" data-demarche="' + esc(m.id) + '">' +
+        '<div class="item-text" style="flex:1;">' +
+          '<div class="item-title">' + esc(m.titre) + '</div>' +
+          '<div class="item-meta">' + esc(m.type) +
+            (m.enAttente && m.relancer ? ' · en attente, relancer à partir du ' + esc(formatDateShort(m.relancer)) : '') +
+            (m.relanceDue ? ' · le délai est passé, on peut relancer' : '') +
+          '</div>' +
+          (open
+            ? '<div class="details-box">' +
+                (m.quoi ? '<p><strong>Quoi faire :</strong> ' + esc(m.quoi) + '</p>' : '') +
+                (m.qui ? '<p><strong>Qui appeler :</strong> ' + esc(m.qui) + (m.numero ? ', <a href="tel:' + esc(m.numero.replace(/[^0-9+]/g, '')) + '">' + esc(m.numero) + '</a>' : '') + '</p>' : '') +
+                (m.dire ? '<p><strong>Quoi dire :</strong> ' + esc(m.dire) + '</p>' : '') +
+                (m.source ? '<p class="muted">Source : ' + esc(m.source) + '</p>' : '') +
+                (!m.fait
+                  ? '<div class="next-action-row">' +
+                      '<button type="button" class="btn-primary btn-small" data-demarche-etat="Fait" data-id="' + esc(m.id) + '">C\'est fait</button>' +
+                      (!m.enAttente ? '<button type="button" class="btn-secondary btn-small" data-demarche-etat="En attente" data-id="' + esc(m.id) + '">En attente (relancer dans 7 jours)</button>' : '') +
+                    '</div>'
+                  : '<button type="button" class="btn-secondary btn-small" data-demarche-etat="À faire" data-id="' + esc(m.id) + '">↩ Remettre à faire</button>') +
+              '</div>'
+            : '') +
+        '</div>' +
+      '</div>'
+    );
+  }
+
   function renderDemarchesSection() {
+    const dm = state.vie.demarches;
+    const f = state.demarchesFiltre;
+    const keep = (m) => f === 'toutes' || (f === 'financieres' ? m.type.toLowerCase().indexOf('financ') !== -1 : m.type.toLowerCase().indexOf('financ') === -1);
+    const faisables = dm.faisables.filter(keep);
+    const attente = dm.enAttente.filter(keep);
+    const faites = dm.faites.filter(keep);
     return (
       pageHeader('Démarches') +
       renderDemoBanner() +
-      comingSoon('Ici viendra la liste des étapes à cocher (quoi faire, qui appeler, quoi dire), filtrable entre démarches financières et personnelles. Construction prévue à l\'étape 3.')
+      '<div class="chips">' +
+        [['toutes', 'Toutes'], ['financieres', 'Financières'], ['personnelles', 'Personnelles']].map((c) =>
+          '<button type="button" class="chip ' + (f === c[0] ? 'active' : '') + '" data-dem-filtre="' + c[0] + '">' + c[1] + '</button>'
+        ).join('') +
+      '</div>' +
+      '<h3 class="section-title">Faisables maintenant</h3>' +
+      '<div class="card">' + (faisables.length ? faisables.map(renderDemarcheCard).join('') : '<p class="muted" style="margin:0;">Rien à faire pour l\'instant.</p>') + '</div>' +
+      (attente.length
+        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-attente"><span>En attente (' + attente.length + ')</span><span>' + (state.showAttente ? '▾' : '▸') + '</span></button>' +
+            (state.showAttente ? '<div class="accordion-body">' + attente.map(renderDemarcheCard).join('') + '</div>' : '') + '</div>'
+        : '') +
+      (faites.length
+        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-faites"><span>Faites (' + faites.length + ')</span><span>' + (state.showFaites ? '▾' : '▸') + '</span></button>' +
+            (state.showFaites ? '<div class="accordion-body">' + faites.map(renderDemarcheCard).join('') + '</div>' : '') + '</div>'
+        : '') +
+      '<p class="sub-note">Une étape en attente ne revient ici qu\'une fois le délai passé.</p>'
     );
   }
 
   /* ---- 5. MOI ---- */
+  const MOI_ITEMS = [
+    { id: 'spiritualite', icon: '🪷', titre: 'Spiritualité', sub: 'Méditation, citations exactes, centre' },
+    { id: 'sport', icon: '🧗', titre: 'Sport', sub: 'Escalade, exercices au travail, yoga' },
+    { id: 'alimentation', icon: '🥕', titre: 'Alimentation', sub: 'Plan de la semaine, épicerie, répertoire' },
+    { id: 'journal', icon: '📓', titre: 'Journal des intentions', sub: 'Les intentions et leur suite' },
+    { id: 'sante', icon: '🌙', titre: 'Sommeil et écrans', sub: 'Observations factuelles' },
+    { id: 'relation', icon: '🤝', titre: 'Relation', sub: 'Section discrète' }
+  ];
+
   function renderMoiSection() {
-    const items = [
-      { icon: '🪷', titre: 'Spiritualité', sub: 'Méditation, citations exactes, centre' },
-      { icon: '🧗', titre: 'Sport', sub: 'Escalade, exercices au travail, yoga' },
-      { icon: '🥕', titre: 'Alimentation', sub: 'Répertoire, plan de la semaine, épicerie' },
-      { icon: '🤝', titre: 'Relation', sub: 'Section discrète, deux voix' },
-      { icon: '📓', titre: 'Journal des intentions', sub: 'Les intentions et leur suite' }
-    ];
+    if (state.moiTab) return renderMoiSub(state.moiTab);
     return (
       pageHeader('Moi', '<button class="btn-icon" type="button" data-action="open-settings" aria-label="Paramètres">⚙️</button>') +
       renderDemoBanner() +
       '<div class="card">' +
-        items.map((it) =>
-          '<div class="list-item">' +
-            '<div class="item-left">' +
+        MOI_ITEMS.map((it) =>
+          '<button type="button" class="list-item list-item-clickable moi-item" data-moi="' + it.id + '">' +
+            '<span class="item-left">' +
               '<span class="item-icon">' + it.icon + '</span>' +
-              '<div class="item-text"><div class="item-title">' + esc(it.titre) + '</div><div class="item-meta">' + esc(it.sub) + '</div></div>' +
-            '</div>' +
-            '<span class="muted" style="font-size:0.85rem;">À venir</span>' +
-          '</div>'
+              '<span class="item-text"><span class="item-title">' + esc(it.titre) + '</span><span class="item-meta">' + esc(it.sub) + '</span></span>' +
+            '</span>' +
+            '<span class="muted">›</span>' +
+          '</button>'
         ).join('') +
       '</div>' +
-      '<p class="sub-note">Ces sections seront construites aux étapes 5 et 6.</p>' +
       '<button type="button" class="btn-secondary" data-action="open-settings" style="width:100%;">⚙️ Paramètres</button>'
     );
+  }
+
+  function subHeader(title) {
+    return (
+      '<header class="topbar"><div class="topbar-row">' +
+        '<button class="btn-back" type="button" data-moi="">‹ Moi</button>' +
+        '<h2 class="topbar-title">' + esc(title) + '</h2>' +
+        '<div class="header-icons">' + talkIcon() + '</div>' +
+      '</div></header>'
+    );
+  }
+
+  /** Charge une photo de repas en arrière-plan, puis redessine. */
+  function photoStyle(fileId) {
+    const url = state.photos[fileId];
+    if (url) return 'background-image:url(\'' + url.replace(/'/g, '%27') + '\');';
+    if (state.photos[fileId] === undefined) {
+      state.photos[fileId] = null;
+      Api.fetchPhoto(fileId).then((u) => { if (u) { state.photos[fileId] = u; render(); } });
+    }
+    return '';
+  }
+
+  function renderFicheRepas(r) {
+    return (
+      '<header class="topbar"><div class="topbar-row">' +
+        '<button class="btn-back" type="button" data-repas="">‹ Alimentation</button>' +
+        '<h2 class="topbar-title">Fiche repas</h2>' +
+        '<div class="header-icons">' + talkIcon() + '</div>' +
+      '</div></header>' +
+      renderDemoBanner() +
+      (r.photo ? '<div class="fiche-photo" style="' + photoStyle(r.photo) + '"></div>' : '') +
+      '<div class="card">' +
+        '<h3 style="margin:0 0 4px;">' + esc(r.nom) + '</h3>' +
+        (r.description ? '<p class="sub-note" style="margin:0 0 8px;">' + esc(r.description) + '</p>' : '') +
+        '<p class="card-label" style="margin-top:12px;">Ingrédients</p>' +
+        (r.ingredients.length ? '<ul class="fiche-liste">' + r.ingredients.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : vide('Pas encore décrits.')) +
+        '<p class="card-label" style="margin-top:12px;">Étapes</p>' +
+        (r.etapes.length ? '<ol class="fiche-liste">' + r.etapes.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ol>' : vide('Pas d\'étapes notées (pas toujours nécessaire).')) +
+        (r.notes ? '<p class="sub-note" style="margin:10px 0 0;">' + esc(r.notes) + '</p>' : '') +
+        '<div class="modal-actions"><button type="button" class="btn-secondary" data-edit-repas="' + esc(r.id) + '">✏️ Modifier la fiche</button></div>' +
+      '</div>' +
+      (r.aAnalyser ? '<p class="sub-note">Cette photo n\'est pas encore décrite. Claude pourra proposer les ingrédients quand tu le lui demanderas ; tu pourras les corriger ici.</p>' : '')
+    );
+  }
+
+  function openRepasModal(id) {
+    const r = state.vie.alimentation.repas.find((x) => x.id === id);
+    if (!r) return;
+    openModal(
+      '<h3 style="margin:0 0 10px;">Modifier la fiche</h3>' +
+      '<div class="field"><label for="rep-nom">Nom</label><input id="rep-nom" type="text" value="' + esc(r.nom) + '"></div>' +
+      '<div class="field"><label for="rep-ing">Ingrédients (un par ligne)</label><textarea id="rep-ing" rows="7">' + esc(r.ingredients.join('\n')) + '</textarea></div>' +
+      '<div class="field"><label for="rep-eta">Étapes (une par ligne, facultatif)</label><textarea id="rep-eta" rows="6">' + esc(r.etapes.join('\n')) + '</textarea></div>' +
+      '<div class="field"><label for="rep-not">Notes</label><textarea id="rep-not" rows="2">' + esc(r.notes) + '</textarea></div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn-primary" id="rep-save">Enregistrer</button>' +
+        '<button type="button" class="btn-ghost" id="mod-close">Annuler</button>' +
+      '</div>'
+    );
+    document.getElementById('mod-close').onclick = closeModal;
+    document.getElementById('rep-save').onclick = async () => {
+      const payload = {
+        id: r.id,
+        nom: document.getElementById('rep-nom').value.trim() || r.nom,
+        ingredients: document.getElementById('rep-ing').value.trim(),
+        etapes: document.getElementById('rep-eta').value.trim(),
+        notes: document.getElementById('rep-not').value.trim()
+      };
+      closeModal();
+      await runMutation('setRepas', payload, 'Fiche enregistrée');
+    };
+  }
+
+  function vide(t) { return '<p class="muted" style="margin:0;">' + esc(t) + '</p>'; }
+
+  function renderMoiSub(id) {
+    const v = state.vie;
+    const item = MOI_ITEMS.find((x) => x.id === id) || MOI_ITEMS[0];
+    let body = '';
+    if (id === 'spiritualite') {
+      const sp = v.spiritualite;
+      const centre = state.dash.agenda.filter((a) => a.domaine === 'Spiritualité' && a.date >= F.isoOf(state.dash.now)).slice(0, 4);
+      body =
+        '<h3 class="section-title">Méditation cette semaine</h3>' +
+        '<div class="card">' +
+          (sp.semaine.length ? sp.semaine.map((m) =>
+            '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(m.jour) + ', ' + esc(m.minutes) + ' minutes' + (m.version ? ' <span class="muted">(' + esc(m.version) + ')</span>' : '') + '</div>' +
+            (m.notes ? '<div class="item-meta">' + esc(m.notes) + '</div>' : '') + '</div></div>'
+          ).join('') : vide('Aucune méditation notée cette semaine. On repart d\'aujourd\'hui.')) +
+          '<p class="sub-note" style="margin:8px 0 0;">Version minimale : 10 minutes. Version pleine : 40 minutes. Les deux comptent.</p>' +
+        '</div>' +
+        '<h3 class="section-title">Citations</h3>' +
+        '<div class="card">' +
+          (sp.citations.length ? sp.citations.map((c) =>
+            '<blockquote class="citation">« ' + esc(c.texte) + ' »<footer>' + esc(c.livre) + (c.chapitre ? ', ' + esc(c.chapitre) : '') + (c.page ? ', p. ' + esc(c.page) : '') + '</footer></blockquote>'
+          ).join('') : vide('Les citations exactes viendront des livres déposés dans le Drive, toujours avec le livre et le chapitre. Jamais de citation de mémoire.')) +
+        '</div>' +
+        '<h3 class="section-title">Au centre</h3>' +
+        '<div class="card">' +
+          (centre.length ? centre.map((a) => '<div class="list-item"><div class="item-text"><div class="item-title">' + esc(a.titre) + '</div><div class="item-meta">' + esc(V.jourNom(a.date)) + ' ' + esc(formatDateShort(a.date)) + (a.heure ? ', ' + esc(formatHeure(a.heure)) : '') + '</div></div></div>').join('') : vide('Rien de prévu au centre.')) +
+        '</div>' +
+        '<p class="sub-note">Le rappel du yoga des six sessions passe par Google Agenda. Les questions de tradition se posent à un enseignant du centre.</p>';
+    } else if (id === 'sport') {
+      const sp = v.sport;
+      body =
+        '<div class="card">' +
+          '<p class="card-label">Escalade cette semaine</p>' +
+          '<p style="margin:0;">' + (sp.escaladeSemaine.length ? esc(sp.escaladeSemaine.join(', ')) + '.' : 'Pas encore cette semaine.') + ' Visé : ' + sp.objectifEscalade + ' fois par semaine, dont le dimanche.</p>' +
+          (sp.coutParVisite !== null ? '<p class="sub-note" style="margin:6px 0 0;">Ce mois-ci : ' + sp.visitesMois + ' visite' + (sp.visitesMois > 1 ? 's' : '') + ', ' + esc(F.formatMoney(sp.coutParVisite, false)) + ' chacune avec l\'abonnement.</p>' : '') +
+          (sp.suggererAmi ? '<p class="sub-note" style="margin:6px 0 0;">Idée : inviter un ami à l\'escalade cette semaine.</p>' : '') +
+        '</div>' +
+        '<h3 class="section-title">Cette semaine</h3>' +
+        '<div class="card">' +
+          (sp.semaine.length ? sp.semaine.map((x) =>
+            '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(x.jour) + ' : ' + esc(x.activite) + (x.minutes ? ', ' + esc(x.minutes) + ' min' : '') + (x.version ? ' <span class="muted">(' + esc(x.version) + ')</span>' : '') + '</div>' +
+            (x.notes ? '<div class="item-meta">' + esc(x.notes) + '</div>' : '') + '</div></div>'
+          ).join('') : vide('Rien de noté cette semaine.')) +
+        '</div>' +
+        '<p class="sub-note">Au travail : accrocher l\'exercice à un moment qui arrive déjà (après la préparation d\'un labo : 3 tractions, 10 pompes). Le soir : une séance de yoga douce de 20 minutes.</p>';
+    } else if (id === 'alimentation') {
+      const al = v.alimentation;
+      const fiche = state.repasOuvert && al.repas.find((x) => x.id === state.repasOuvert);
+      if (fiche) return renderFicheRepas(fiche);
+      body =
+        '<h3 class="section-title">Plan de la semaine</h3>' +
+        '<div class="card">' +
+          (al.plan.length ? al.plan.map((p) => '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(p.jour) + ' : ' + esc(p.repas) + '</div>' + (p.notes ? '<div class="item-meta">' + esc(p.notes) + '</div>' : '') + '</div></div>').join('') : vide('Pas encore de plan pour la semaine.')) +
+        '</div>' +
+        '<h3 class="section-title">Liste d\'épicerie' + (al.restants ? ' (' + al.restants + ' à prendre)' : '') + '</h3>' +
+        (Object.keys(al.magasins).length ? Object.keys(al.magasins).map((mag) =>
+          '<div class="card"><p class="card-label">' + esc(mag) + '</p>' +
+            Object.keys(al.magasins[mag]).map((rayon) =>
+              '<p class="rayon">' + esc(rayon) + '</p>' +
+              al.magasins[mag][rayon].map((a) =>
+                '<button type="button" class="epicerie-item ' + (a.coche ? 'coche' : '') + '" data-epicerie="' + esc(a.id) + '" aria-pressed="' + a.coche + '">' +
+                  (a.coche ? '☑' : '☐') + ' ' + esc(a.article) + (a.nouveaute ? ' <span class="muted">· découverte</span>' : '') +
+                '</button>'
+              ).join('')
+            ).join('') +
+          '</div>'
+        ).join('') : '<div class="card">' + vide('La liste est vide.') + '</div>') +
+        '<h3 class="section-title">Répertoire des repas</h3>' +
+        (al.repas.length
+          ? '<div class="repas-grid">' + al.repas.map((r) =>
+              '<button type="button" class="repas-tile" data-repas="' + esc(r.id) + '">' +
+                (r.photo ? '<span class="repas-photo" style="' + photoStyle(r.photo) + '"></span>' : '<span class="repas-photo repas-photo-vide">🍲</span>') +
+                '<span class="repas-nom">' + esc(r.nom) + '</span>' +
+                (r.aAnalyser ? '<span class="repas-badge">à décrire</span>' : '') +
+              '</button>'
+            ).join('') + '</div>'
+          : '<div class="card">' + vide('Le répertoire se remplit avec chaque repas réussi.') + '</div>') +
+        '<p class="sub-note">Aliments entiers en base, canadien et de saison quand c\'est possible. La comparaison des circulaires reste à vérifier.</p>';
+    } else if (id === 'journal') {
+      const jr = v.journal;
+      body =
+        (jr.jours.length ? jr.jours.map((j) =>
+          '<h3 class="section-title">' + esc(j.jour) + ' ' + esc(formatDateShort(j.date)) + '</h3>' +
+          '<div class="card">' + j.items.map((i) =>
+            '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(i.texte) + (i.raison ? ' <span class="muted">' + esc(i.raison) + '</span>' : '') + '</div>' +
+            '<div class="item-meta">' + (i.faite ? 'Version ' + esc(i.faite) : (j.date === F.isoOf(state.dash.now) ? 'Pas encore cochée' : 'Non cochée')) + (i.notes ? ' · ' + esc(i.notes) : '') + '</div></div></div>'
+          ).join('') + '</div>'
+        ).join('') : '<div class="card">' + vide('Aucune intention notée pour l\'instant.') + '</div>') +
+        '<h3 class="section-title">Ressenti du mois</h3>' +
+        '<div class="card">' +
+          (jr.ressentis.length ? jr.ressentis.map((r) => '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(r.texte) + '</div><div class="item-meta">' + esc(r.mois) + '</div></div></div>').join('') : vide('Une fois par mois, quelques phrases sur ce que l\'application change.')) +
+        '</div>';
+    } else if (id === 'sante') {
+      const sa = v.sante;
+      body =
+        '<h3 class="section-title">Sommeil, sept derniers jours</h3>' +
+        '<div class="card">' +
+          (sa.sommeil.length ? sa.sommeil.map((x) =>
+            '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(x.jour) + ' : coucher ' + esc(formatHeure(x.coucher)) + (x.lever ? ', lever ' + esc(formatHeure(x.lever)) : '') + '</div>' +
+            '<div class="item-meta">' + (x.medicament ? 'Médicament : ' + esc(x.medicament) : '') + (x.qualite ? ' · sommeil ' + esc(x.qualite) : '') + (x.notes ? ' · ' + esc(x.notes) : '') + '</div></div></div>'
+          ).join('') : vide('Rien de noté.')) +
+          '<p class="sub-note" style="margin:8px 0 0;">Des observations à montrer au médecin, pas des conclusions.</p>' +
+        '</div>' +
+        '<h3 class="section-title">Programmation cette semaine</h3>' +
+        '<div class="card">' +
+          '<p style="margin:0;">' + esc(String(sa.programmationHeures).replace('.', ',')) + ' h' + (sa.repereHeures ? ' (repère : ' + esc(sa.repereHeures) + ' h)' : '') + '.' +
+            (sa.soirsTard ? ' ' + sa.soirsTard + ' soir' + (sa.soirsTard > 1 ? 's' : '') + ' après 22 h 30.' : '') + '</p>' +
+        '</div>';
+    } else if (id === 'relation') {
+      const rl = v.relation;
+      body =
+        '<div class="card">' +
+          '<button class="accordion-btn" type="button" data-action="toggle-relation"><span>Notes (' + rl.notes.length + ')</span><span>' + (state.relationOpen ? '▾' : '▸') + '</span></button>' +
+          (state.relationOpen
+            ? '<div class="accordion-body">' + (rl.notes.length ? rl.notes.map((n) =>
+                '<div class="relation-note"><p class="item-meta" style="margin:0;">' + esc(n.voix) + ', ' + esc(formatDateShort(n.date)) + (n.statut ? ' · ' + esc(n.statut) : '') + '</p>' +
+                '<p style="margin:4px 0;">' + esc(n.texte) + '</p>' +
+                (n.reformulation ? '<p class="sub-note" style="margin:0;">' + esc(n.reformulation) + '</p>' : '') + '</div>'
+              ).join('') : vide('Aucune note.')) + '</div>'
+            : '') +
+        '</div>' +
+        '<p class="sub-note">Deux voix séparées, gardées sans trancher. Ce que dit ' + esc(rl.nom) + ' n\'est écrit qu\'avec son accord, après relecture.</p>';
+    }
+    return subHeader(item.titre) + renderDemoBanner() + body;
   }
 
   /* ---- 6. PARAMÈTRES & CONNEXION ---- */
@@ -732,6 +1149,11 @@
         '<div class="chips">' +
           '<button type="button" class="chip ' + ((reg.taille_texte || 'normal') === 'normal' ? 'active' : '') + '" data-set-text="normal">Normal</button>' +
           '<button type="button" class="chip ' + (reg.taille_texte === 'grand' ? 'active' : '') + '" data-set-text="grand">Plus grand</button>' +
+        '</div>' +
+        '<p class="card-label" style="margin-top:12px;">Thème sombre le soir (dès ' + esc(state.vie.moment.heureRoutine) + ')</p>' +
+        '<div class="chips">' +
+          '<button type="button" class="chip ' + ((reg.theme_soir || 'auto') !== 'non' ? 'active' : '') + '" data-set-soir="auto">Automatique</button>' +
+          '<button type="button" class="chip ' + (reg.theme_soir === 'non' ? 'active' : '') + '" data-set-soir="non">Jamais</button>' +
         '</div>' +
       '</div>' +
 
@@ -847,7 +1269,7 @@
     document.querySelectorAll('[data-tab]').forEach((el) => {
       el.onclick = () => {
         const target = el.getAttribute('data-tab');
-        if (target === state.section) { window.scrollTo(0, 0); return; }
+        if (target === state.section && !(target === 'moi' && state.moiTab)) { window.scrollTo(0, 0); return; }
         navigate(target, null, true);
       };
     });
@@ -858,7 +1280,59 @@
       el.onclick = () => { state.autresActionsOpen = !state.autresActionsOpen; render(); };
     });
     document.querySelectorAll('[data-action-done]').forEach((el) => {
-      el.onclick = () => runMutation('setAction', { id: el.getAttribute('data-action-done'), statut: 'Fait' }, 'Noté. Prochaine action affichée.');
+      el.onclick = () => {
+        const id = el.getAttribute('data-action-done');
+        if (el.getAttribute('data-kind') === 'demarche') runMutation('setDemarche', { id: id, etat: 'Fait' }, 'Noté. Prochaine action affichée.');
+        else runMutation('setAction', { id: id, statut: 'Fait' }, 'Noté. Prochaine action affichée.');
+      };
+    });
+    document.querySelectorAll('[data-moi]').forEach((el) => {
+      el.onclick = () => navigate('moi', el.getAttribute('data-moi'), true);
+    });
+    document.querySelectorAll('[data-agenda-dom]').forEach((el) => {
+      el.onclick = () => { state.agendaDomaine = el.getAttribute('data-agenda-dom'); render(); };
+    });
+    document.querySelectorAll('[data-dem-filtre]').forEach((el) => {
+      el.onclick = () => { state.demarchesFiltre = el.getAttribute('data-dem-filtre'); render(); };
+    });
+    document.querySelectorAll('[data-demarche]').forEach((el) => {
+      el.onclick = (e) => {
+        if (e.target.closest('button, a')) return;
+        const id = el.getAttribute('data-demarche');
+        state.demarcheOuverte = state.demarcheOuverte === id ? '' : id;
+        render();
+      };
+    });
+    document.querySelectorAll('[data-demarche-etat]').forEach((el) => {
+      el.onclick = () => {
+        const etat = el.getAttribute('data-demarche-etat');
+        const payload = { id: el.getAttribute('data-id'), etat: etat };
+        if (etat === 'En attente') {
+          const n = state.dash.now;
+          payload.relancer = F.isoOf(new Date(n.getFullYear(), n.getMonth(), n.getDate() + 7));
+        }
+        runMutation('setDemarche', payload, etat === 'Fait' ? 'Noté' : (etat === 'En attente' ? 'En attente, elle reviendra dans 7 jours' : 'Remise à faire'));
+      };
+    });
+    document.querySelectorAll('[data-repas]').forEach((el) => {
+      el.onclick = () => { state.repasOuvert = el.getAttribute('data-repas'); window.scrollTo(0, 0); render(); };
+    });
+    document.querySelectorAll('[data-edit-repas]').forEach((el) => {
+      el.onclick = () => openRepasModal(el.getAttribute('data-edit-repas'));
+    });
+    document.querySelectorAll('[data-epicerie]').forEach((el) => {
+      el.onclick = () => {
+        const id = el.getAttribute('data-epicerie');
+        runMutation('toggleEpicerie', { id: id, coche: el.getAttribute('aria-pressed') !== 'true' }, 'Liste mise à jour');
+      };
+    });
+    [['toggle-attente', 'showAttente'], ['toggle-faites', 'showFaites'], ['toggle-relation', 'relationOpen']].forEach((pair) => {
+      document.querySelectorAll('[data-action="' + pair[0] + '"]').forEach((el) => {
+        el.onclick = () => { state[pair[1]] = !state[pair[1]]; render(); };
+      });
+    });
+    document.querySelectorAll('[data-set-soir]').forEach((el) => {
+      el.onclick = () => runMutation('setReglage', { cle: 'theme_soir', valeur: el.getAttribute('data-set-soir') }, 'Réglage enregistré');
     });
     document.querySelectorAll('[data-intent]').forEach((el) => {
       el.onclick = () => {
@@ -978,6 +1452,6 @@
   }
 
   // Remplace l'état initial sans empiler (bouton Retour quitte proprement depuis Aujourd'hui)
-  window.history.replaceState({ section: 'aujourdhui', budgetTab: 'apercu' }, '', '#aujourdhui');
+  window.history.replaceState({ section: 'aujourdhui', budgetTab: 'apercu', moiTab: '' }, '', '#aujourdhui');
   refreshData(false);
 })();

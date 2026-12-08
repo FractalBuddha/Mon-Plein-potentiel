@@ -127,6 +127,26 @@
     return { ok: true, dataUrl: cached || null };
   }
 
+  const photoCache = {};
+  /** Photo d'un repas (miniature Drive), servie par le script ; en démo, une illustration. */
+  async function fetchPhoto(fileId) {
+    if (!fileId) return null;
+    const cfg = loadConfig();
+    if (!isLive(cfg) || fileId === 'demo') return global.DemoData.DEMO_IMAGE_SVG;
+    if (photoCache[fileId]) return photoCache[fileId];
+    try {
+      const url = cfg.url + (cfg.url.indexOf('?') === -1 ? '?' : '&') +
+        'action=photo&id=' + encodeURIComponent(fileId) + '&token=' + encodeURIComponent(cfg.token);
+      const res = await fetch(url, { method: 'GET', credentials: 'omit', redirect: 'follow' });
+      const json = await res.json();
+      if (json && json.ok && json.dataUrl) {
+        photoCache[fileId] = json.dataUrl;
+        return json.dataUrl;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   async function testConnection(url, token) {
     const endpoint = url.trim() + (url.indexOf('?') === -1 ? '?' : '&') +
       'action=ping&token=' + encodeURIComponent(token.trim());
@@ -224,6 +244,37 @@
           break;
         }
       }
+    } else if (action === 'setDemarche') {
+      const rows = data['Démarches'] || [];
+      const h = rows[0] || [];
+      const cId = h.indexOf('ID'); const cEtat = h.indexOf('État'); const cRel = h.indexOf('Relancer le');
+      for (let i = 1; i < rows.length; i++) {
+        if (rows[i][cId] === p.id) {
+          rows[i][cEtat] = ['À faire', 'En attente', 'Fait'].indexOf(p.etat) !== -1 ? p.etat : 'À faire';
+          if (cRel !== -1) rows[i][cRel] = p.etat === 'En attente' ? (p.relancer || '') : '';
+          break;
+        }
+      }
+    } else if (action === 'setRepas') {
+      const rows = data['Repas'] || [];
+      const h = rows[0] || [];
+      for (let i = 1; i < rows.length; i++) {
+        if (rows[i][h.indexOf('ID')] === p.id) {
+          if (h.indexOf('Nom') !== -1) rows[i][h.indexOf('Nom')] = p.nom;
+          if (h.indexOf('Ingrédients') !== -1) rows[i][h.indexOf('Ingrédients')] = p.ingredients;
+          if (h.indexOf('Étapes') !== -1) rows[i][h.indexOf('Étapes')] = p.etapes;
+          if (h.indexOf('Notes') !== -1) rows[i][h.indexOf('Notes')] = p.notes;
+          if (h.indexOf('Analysé') !== -1 && (p.ingredients || p.etapes)) rows[i][h.indexOf('Analysé')] = 'oui';
+          break;
+        }
+      }
+    } else if (action === 'toggleEpicerie') {
+      const rows = data['Épicerie'] || [];
+      const h = rows[0] || [];
+      const cId = h.indexOf('ID'); const cCoche = h.indexOf('Coché');
+      for (let i = 1; i < rows.length; i++) {
+        if (rows[i][cId] === p.id) { rows[i][cCoche] = p.coche ? 'oui' : 'non'; break; }
+      }
     } else if (action === 'setReglage') {
       const rows = data['Réglages'] || [];
       let found = false;
@@ -248,6 +299,7 @@
     consumeSetupParam: consumeSetupParam,
     fetchLiveData: fetchLiveData,
     fetchImage: fetchImage,
+    fetchPhoto: fetchPhoto,
     testConnection: testConnection,
     mutate: mutate
   };
