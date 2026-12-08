@@ -94,7 +94,7 @@
       ],
       Réglages: [
         ['Clé', 'Valeur', 'Description'],
-        ['prenom', '', 'Prénom affiché sur Aujourd\'hui (vide en démo)'],
+        ['prenom', 'Jonathan', 'Prénom affiché sur Aujourd\'hui'],
         ['theme', 'sauge', 'sauge, lavande, sable ou ocean'],
         ['taille_texte', 'normal', 'normal ou grand'],
         ['afficher_coussin', 'non', 'Afficher la carte repliée du coussin'],

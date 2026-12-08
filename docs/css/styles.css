@@ -71,8 +71,8 @@ html, body {
   max-width: 540px;
   margin: 0 auto;
   min-height: 100vh;
-  /* Place pour le bouton « Parler à Claude » et la barre du bas */
-  padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+  /* Place pour la barre du bas */
+  padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px));
 }
 
 .view-root {
@@ -696,29 +696,15 @@ body[data-theme="ocean"] .topbar { background: rgba(243, 247, 250, 0.94); }
 .tab.active .tab-icon { filter: none; opacity: 1; }
 .tab.active .tab-label { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
 
-.btn-talk {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom, 0px));
-  z-index: 41;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 54px;
-  padding: 0 26px;
-  border-radius: 999px;
-  background: var(--primary);
-  color: #FFFFFF;
-  font-size: 1.05rem;
-  font-weight: 700;
-  text-decoration: none;
-  box-shadow: 0 6px 20px rgba(31, 45, 39, 0.22);
-  white-space: nowrap;
+.header-icons { display: flex; gap: 8px; align-items: center; }
+.btn-talk-icon {
+  color: var(--text-muted);
+  border-color: transparent;
+  background: transparent;
 }
+.btn-talk-icon:hover, .btn-talk-icon:focus-visible { color: var(--primary-text); background: var(--primary-soft); }
 
-.toast { bottom: calc(var(--tabbar-h) + 78px + env(safe-area-inset-bottom, 0px)); }
+.toast { bottom: calc(var(--tabbar-h) + 16px + env(safe-area-inset-bottom, 0px)); }
 
 .topbar-title-left { text-align: left; }
 

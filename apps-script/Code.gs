@@ -532,7 +532,7 @@ function initialiserModele() {
       color: '#607D8B',
       headers: ['Clé', 'Valeur', 'Description'],
       rows: [
-        ['prenom', '', 'Prénom affiché sur Aujourd\'hui'],
+        ['prenom', 'Jonathan', 'Prénom affiché sur Aujourd\'hui'],
         ['theme', 'sauge', 'Thème visuel : sauge, lavande, sable, ocean'],
         ['taille_texte', 'normal', 'normal ou grand'],
         ['afficher_coussin', 'non', 'oui ou non (section repliée dans Finances)'],

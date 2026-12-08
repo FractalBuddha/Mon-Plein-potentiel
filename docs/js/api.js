@@ -7,7 +7,7 @@
 (function (global) {
   const KEY_CONFIG = 'mpp_config_v1';
   const KEY_CACHE = 'mpp_cache_v1';
-  const KEY_DEMO = 'mpp_demo_v1';
+  const KEY_DEMO = 'mpp_demo_v2';
   const KEY_IMG = 'mpp_img_v1';
 
   function loadConfig() {

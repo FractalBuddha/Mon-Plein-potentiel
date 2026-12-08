@@ -1,7 +1,7 @@
 /**
  * Mon plein potentiel — Application Web Progressive (PWA)
  * - Barre du bas à 5 onglets : Aujourd'hui, Agenda, Finances (Aperçu / Budget / Fixes / Historique), Démarches, Moi
- * - Bouton « Parler à Claude » toujours visible
+ * - Petite icône « Parler à Claude » en haut de chaque onglet
  * - Navigation fluide avec bouton Retour Android natif (replaceState à l'init, pushState sur navigation)
  * - Thème & taille de texte pilotés par l'onglet Réglages
  * - Chargement instantané depuis le cache local + rafraîchissement en arrière-plan
@@ -164,7 +164,6 @@
     else if (state.section === 'moi') root.innerHTML = renderMoiSection();
     else if (state.section === 'parametres') root.innerHTML = renderParametresSection();
     renderTabbar();
-    updateTalkButton();
     bindEvents();
   }
 
@@ -180,18 +179,22 @@
     ).join('');
   }
 
-  function updateTalkButton() {
+  /** Petite icône discrète qui ouvre le projet Claude (« Parler à Claude »). */
+  function talkIcon() {
     const reg = state.dash.reglages || {};
-    const btn = document.getElementById('btn-talk');
-    btn.href = reg.lien_claude || 'https://claude.ai/projects';
-    btn.classList.toggle('hidden', state.section === 'parametres');
+    const href = reg.lien_claude || 'https://claude.ai/projects';
+    return '<a class="btn-icon btn-talk-icon" href="' + esc(href) + '" target="_blank" rel="noopener" ' +
+      'aria-label="Parler à Claude" title="Parler à Claude">' +
+      '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+        '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>' +
+      '</svg></a>';
   }
 
   function pageHeader(title, right) {
     return (
       '<header class="topbar"><div class="topbar-row">' +
         '<h2 class="topbar-title topbar-title-left">' + esc(title) + '</h2>' +
-        (right || '') +
+        '<div class="header-icons">' + talkIcon() + (right || '') + '</div>' +
       '</div></header>'
     );
   }
@@ -224,7 +227,9 @@
           '<h1 class="home-greeting">Bonjour' + (prenom ? ' ' + esc(prenom) : '') + '</h1>' +
           '<p class="home-date">' + esc(formatDateLong(d.now)) + '</p>' +
         '</div>' +
-        '<button class="btn-icon" type="button" data-action="open-settings" aria-label="Paramètres">⚙️</button>' +
+        '<div class="header-icons">' + talkIcon() +
+          '<button class="btn-icon" type="button" data-action="open-settings" aria-label="Paramètres">⚙️</button>' +
+        '</div>' +
       '</div>';
 
     const meteo =
@@ -341,6 +346,7 @@
       '<header class="topbar">' +
         '<div class="topbar-row">' +
           '<h2 class="topbar-title topbar-title-left">Finances · le mois</h2>' +
+          '<div class="header-icons">' + talkIcon() + '</div>' +
         '</div>' +
         '<div class="subtabs">' +
           tabs.map((t) =>

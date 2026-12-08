@@ -11,7 +11,7 @@ Ce dépôt est public et ne contient **que la structure** : aucune donnée perso
   - `js/finance.js` : calculs purs (reste du mois, taxes du Québec, paye aux deux semaines, doublons, données d'Aujourd'hui).
   - `js/api.js` : configuration, cache local, lien magique, appels au script, mode démo.
   - `js/app.js` : écrans, barre du bas à cinq onglets, navigation avec le bouton Retour d'Android.
-  - `sw.js` : service worker (cache `mon-plein-potentiel-v1` ; changer ce nom force une mise à jour).
+  - `sw.js` : service worker (cache `mon-plein-potentiel-v2` ; changer ce nom force une mise à jour).
 - `apps-script/` : le script à coller dans le Google Sheet (`Code.gs`, `appsscript.json`). Menu « ☀️ Mon plein potentiel ».
 
 ## Lancer en local (mode démo)
