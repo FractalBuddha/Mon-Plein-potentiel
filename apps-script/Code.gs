@@ -139,10 +139,17 @@ function getData_() {
       return;
     }
 
-    const values = sh.getRange(1, 1, lastRow, lastCol).getValues();
+    const rng = sh.getRange(1, 1, lastRow, lastCol);
+    const values = rng.getValues();
     const headers = values[0].map(String);
-    out[name] = values.map(function (row) {
+    let display = null;
+    out[name] = values.map(function (row, r) {
       return row.map(function (cell, c) {
+        if (cell instanceof Date && cell.getFullYear() < 1900) {
+          // Une heure seule (ex. 08:00 dans Réglages) : on garde le texte affiché
+          if (!display) display = rng.getDisplayValues();
+          return display[r][c];
+        }
         if (cell instanceof Date) {
           // Les colonnes « Heure » sont rendues en HH:mm, les autres en date ISO
           const isHeure = /^heure/i.test(headers[c] || '');
@@ -527,9 +534,12 @@ function getReglageValue_(cle) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sh = ss.getSheetByName('Réglages');
   if (!sh) return '';
-  const data = sh.getDataRange().getValues();
+  const range = sh.getDataRange();
+  const data = range.getValues();
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]).trim() === cle) {
+      // Une heure tapée (08:00) devient une date : on prend alors le texte affiché.
+      if (data[i][1] instanceof Date) return String(range.getDisplayValues()[i][1] || '').trim();
       return String(data[i][1] || '').trim();
     }
   }
