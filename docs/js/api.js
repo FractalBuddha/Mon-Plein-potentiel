@@ -280,6 +280,11 @@
       for (let i = 1; i < rows.length; i++) {
         if (rows[i][h.indexOf('ID')] === p.id) { rows[i][h.indexOf('État')] = p.etat === 'Payé' ? 'Payé' : 'À payer'; break; }
       }
+    } else if (action === 'setVueGenerale') {
+      const rows = data['Vue générale'] || (data['Vue générale'] = [['ID', 'Montrer']]);
+      const v = p.montrer ? 'oui' : 'non';
+      const r = rows.find(function (x, i) { return i > 0 && x[0] === p.id; });
+      if (r) r[1] = v; else rows.push([p.id, v]);
     } else if (action === 'addDette') {
       const rows = data['Dettes'] || (data['Dettes'] = [['ID', 'Date', 'Personne', 'Sens', 'Montant', 'État', 'Note']]);
       const h = rows[0];

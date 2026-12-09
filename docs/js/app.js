@@ -972,8 +972,17 @@
       id: c.id, date: c.date, heure: c.debut, fin: c.fin, titre: c.titre, domaine: 'Centre',
       notes: [c.prix, c.notes].filter(Boolean).join(' · '), statut: '', centre: true
     }));
-    const items = d.agenda.filter((a) => filtre === 'tout' || a.domaine === filtre)
-      .concat(filtre === 'Centre' || filtre === 'Spiritualité' ? centreItems : [])
+    // Vue générale : chaque événement peut y être ajouté ou retiré par un appui long (onglet « Vue générale »)
+    const vueGen = {};
+    F.sheetToObjects((state.raw && state.raw['Vue générale']) || []).forEach((r) => {
+      vueGen[String(r['ID'] || '').trim()] = String(r['Montrer'] || '').trim().toLowerCase() === 'oui';
+    });
+    const dansVueGenerale = (a) => (a.id in vueGen ? vueGen[a.id] : !a.centre);
+    const items = d.agenda.concat(centreItems).filter((a) => {
+      if (filtre === 'tout') return dansVueGenerale(a);
+      if (a.centre) return filtre === 'Centre' || filtre === 'Spiritualité';
+      return a.domaine === filtre;
+    })
       .sort((x, y) => (x.date + (x.heure || '')).localeCompare(y.date + (y.heure || '')));
     const aVenir = items.filter((a) => a.date >= today && a.date <= limite && a.statut.toLowerCase() !== 'fait');
     const plusTard = items.filter((a) => a.date > limite && a.statut.toLowerCase() !== 'fait');
@@ -985,13 +994,13 @@
     function rowHtml(a, isDone) {
       const annule = a.statut.toLowerCase() === 'annulé';
       if (a.centre) {
-        return '<div class="list-item agenda-item" style="--dom:#6E5B9A;"><div class="item-left">' +
+        return '<div class="list-item agenda-item" data-longpress="' + esc(a.id) + '" data-vg="' + (dansVueGenerale(a) ? '1' : '0') + '" style="--dom:#6E5B9A;"><div class="item-left">' +
           '<span class="item-time">' + esc(formatHeure(a.heure) || '·') + '</span>' +
           '<div class="item-text"><div class="item-title">' + esc(a.titre) + '</div>' +
           '<div class="item-meta"><span class="dom-dot"></span>Centre' + (a.fin ? ', jusqu\'à ' + esc(formatHeure(a.fin)) : '') + (a.notes ? ' · ' + esc(a.notes) : '') + '</div></div></div></div>';
       }
       return (
-        '<div class="list-item agenda-item" style="--dom:' + esc(couleurDomaine(a.domaine)) + ';">' +
+        '<div class="list-item agenda-item"' + (a.id ? ' data-longpress="' + esc(a.id) + '" data-vg="' + (dansVueGenerale(a) ? '1' : '0') + '"' : '') + ' style="--dom:' + esc(couleurDomaine(a.domaine)) + ';">' +
           '<div class="item-left">' +
             '<span class="item-time">' + esc(formatHeure(a.heure) || '·') + '</span>' +
             '<div class="item-text">' +
@@ -1036,6 +1045,7 @@
             (state.agendaShowDone ? '<div class="accordion-body">' + faits.map((a) => rowHtml(a, true)).join('') + '</div>' : '') +
           '</div>'
         : '') +
+      '<p class="sub-note">Appui long sur un événement : l\'ajouter à la vue générale ou l\'en retirer.</p>' +
       '<p class="sub-note">Un labo qui bouge ou qui est annulé : dis-le simplement à Claude (« labo de jeudi annulé »). Les rendez-vous ne bougent qu\'avec ton accord.</p>'
     );
   }
@@ -1632,6 +1642,40 @@
         state.expandedIds[k] = !state.expandedIds[k];
         render();
       };
+    });
+    document.querySelectorAll('[data-longpress]').forEach((el) => {
+      let minuterie = null, declenche = false;
+      const annuler = () => { if (minuterie) { clearTimeout(minuterie); minuterie = null; } };
+      el.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        declenche = false;
+        minuterie = setTimeout(() => {
+          minuterie = null; declenche = true;
+          if (navigator.vibrate) navigator.vibrate(15);
+          const id = el.getAttribute('data-longpress');
+          const dedans = el.getAttribute('data-vg') === '1';
+          const titre = (el.querySelector('.item-title') || {}).textContent || '';
+          openModal(
+            '<h3 style="margin:0 0 8px;">' + esc(titre) + '</h3>' +
+            '<p class="muted" style="margin:0 0 12px;">' + (dedans ? 'Cet événement est dans la vue générale.' : 'Cet événement n\'est pas dans la vue générale.') + '</p>' +
+            '<div class="modal-actions">' +
+              '<button type="button" class="btn-primary" id="mod-vg">' + (dedans ? 'Retirer de la vue générale' : 'Ajouter à la vue générale') + '</button>' +
+              '<button type="button" class="btn-ghost" id="mod-close">Annuler</button>' +
+            '</div>'
+          );
+          document.getElementById('mod-close').onclick = closeModal;
+          document.getElementById('mod-vg').onclick = () => {
+            closeModal();
+            runMutation('setVueGenerale', { id: id, montrer: !dedans }, dedans ? 'Retiré de la vue générale' : 'Ajouté à la vue générale');
+          };
+        }, 550);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel', 'pointermove'].forEach((t) => el.addEventListener(t, (e) => {
+        if (t === 'pointermove' && Math.abs(e.movementX) + Math.abs(e.movementY) < 4) return;
+        annuler();
+      }));
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
+      el.addEventListener('click', (e) => { if (declenche) { e.stopPropagation(); e.preventDefault(); declenche = false; } }, true);
     });
     document.querySelectorAll('[data-citation]').forEach((el) => {
       el.onclick = () => openPassage(el.getAttribute('data-citation'));

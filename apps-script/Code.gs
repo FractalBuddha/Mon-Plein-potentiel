@@ -116,6 +116,9 @@ function doPost(e) {
       case 'addDette':
         result = addDette_(body.personne, body.sens, body.montant, body.note);
         break;
+      case 'setVueGenerale':
+        result = setVueGenerale_(body.id, body.montrer);
+        break;
       default:
         return jsonResponse_({ ok: false, error: 'Action d\'écriture non autorisée.' });
     }
@@ -449,6 +452,22 @@ function setDette_(id, etat) {
   throw new Error('Dette introuvable.');
 }
 
+/** Vue générale de l'agenda : montrer ou cacher un événement (appui long dans l'app). Onglet « Vue générale ». */
+function setVueGenerale_(id, montrer) {
+  id = String(id || '').trim().slice(0, 60);
+  if (!id) throw new Error('Événement introuvable.');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName('Vue générale');
+  if (!sh) { sh = ss.insertSheet('Vue générale'); sh.appendRow(['ID', 'Montrer']); }
+  const val = montrer ? 'oui' : 'non';
+  const data = sh.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][0]).trim() === id) { sh.getRange(i + 1, 2).setValue(val); return { id: id, montrer: val }; }
+  }
+  sh.appendRow([id, val]);
+  return { id: id, montrer: val };
+}
+
 /** Dettes : ajoute une dette saisie dans l'app (À payer par défaut). */
 function addDette_(personne, sens, montant, note) {
   personne = String(personne || '').trim().slice(0, 80);
@@ -760,6 +779,7 @@ function initialiserModele() {
     { name: 'Météo', color: '#3D7394', headers: ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher', 'Matin', 'Soir'], rows: [] },
     { name: 'Méditations', color: '#6E5B9A', headers: ['Date', 'Minutes', 'Version', 'Notes'], rows: [] },
     { name: 'Citations', color: '#6E5B9A', headers: ['ID', 'Texte', 'Livre', 'Chapitre', 'Page', 'ID Drive', 'Section', 'Choisie le', 'Pourquoi'], rows: [] },
+    { name: 'Vue générale', color: '#5A6E65', headers: ['ID', 'Montrer'], rows: [] },
     { name: 'Centre', color: '#6E5B9A', headers: ['ID', 'Date', 'Début', 'Fin', 'Activité', 'Prix', 'Notes'], rows: [] },
     { name: 'Sport', color: '#3B7A57', headers: ['Date', 'Activité', 'Version', 'Minutes', 'Notes'], rows: [] },
     { name: 'Repas', color: '#B86B27', headers: ['ID', 'Nom', 'Description', 'Photo', 'Ingrédients', 'Étapes', 'Notes', 'Ajouté le', 'Source', 'Analysé'], rows: [] },
