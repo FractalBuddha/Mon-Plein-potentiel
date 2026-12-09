@@ -1545,8 +1545,21 @@
    * DÉMARRAGE
    * ====================================================================== */
   if ('serviceWorker' in navigator) {
+    // Mise à jour automatique : quand une nouvelle version prend le relais, on recharge une fois.
+    const avaitControleur = !!navigator.serviceWorker.controller;
+    let recharge = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!avaitControleur || recharge) return;
+      recharge = true;
+      window.location.reload();
+    });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+        // Vérifie s'il y a une nouvelle version chaque fois qu'on revient dans l'app.
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') reg.update().catch(() => {});
+        });
+      }).catch(() => {});
     });
   }
 
