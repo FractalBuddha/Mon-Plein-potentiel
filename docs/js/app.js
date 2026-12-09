@@ -26,6 +26,8 @@
     histTo: '',
     agendaShowDone: false,
     centreTout: false,
+    bilanMois: '', // AAAA-MM affiché dans le calendrier des bilans
+    bilanJour: '', // AAAA-MM-JJ choisi
     autresActionsOpen: false,
     vie: null,
     moiTab: '', // '' | spiritualite | sport | alimentation | relation | journal | sante
@@ -341,11 +343,27 @@
     );
   }
 
+  // Pensée du jour : deux par jour (matin jusqu'à 15 h, soir ensuite), écrites au bilan.
+  function choisirPensee(liste) {
+    if (!liste || !liste.length) return null;
+    const now = new Date();
+    const iso = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    const moment = now.getHours() < 15 ? 'matin' : 'soir';
+    const duJour = liste.filter(function (p) { return p.pourLe === iso; });
+    const exact = duJour.find(function (p) { return p.moment.indexOf(moment) === 0; });
+    if (exact) return exact;
+    if (duJour.length) return duJour[0];
+    const passees = liste.filter(function (p) { return p.pourLe && p.pourLe < iso; })
+      .sort(function (a, b) { return b.pourLe.localeCompare(a.pourLe) || (a.moment === 'soir' ? -1 : 1); });
+    if (passees.length) return passees[0];
+    return liste[0];
+  }
+
   /* ---- 1. AUJOURD'HUI ---- */
   function renderAujourdhui() {
     const d = state.dash;
     const prenom = (d.reglages.prenom || '').trim();
-    const pensee = d.pensees.length ? d.pensees[0] : null;
+    const pensee = choisirPensee(d.pensees);
     const vie = state.vie;
     // Prochaine action : d'abord les actions du jour, puis les démarches faisables aujourd'hui
     const toutes = d.actionsAFaire.map((a) => ({ kind: 'action', id: a.id, texte: a.texte, detail: a.detail, domaine: a.domaine }))
@@ -627,6 +645,11 @@
           '</div>' +
           '<div class="item-amount">' + esc(F.formatMoney(d.soldeCourant, false)) + '</div>' +
         '</div>' +
+        (d.cartesPerso || []).map((c) =>
+          '<div class="list-item"><div class="item-left"><span class="item-icon">💳</span>' +
+            '<div class="item-text"><div class="item-title">' + esc(c.nom) + '</div><div class="item-meta">Solde de la carte, à payer' + (c.date ? ' · relevé du ' + esc(formatDateShort(c.date)) : '') + '</div></div></div>' +
+            '<div class="item-amount">' + esc(F.formatMoney(c.aPayer, false)) + '</div></div>'
+        ).join('') +
       '</div>' +
 
       (d.aVenir.length > 0
@@ -1016,14 +1039,19 @@
       );
     }
 
-    const chips = '<div class="chips subtabs-scroll">' +
+    // Tous les filtres visibles d'un coup (grille, sans défilement horizontal), dans un ordre réfléchi.
+    const ORDRE_CAL = ['Personnel', 'Gabriel', 'Travail', 'Spiritualité', 'Centre', 'Finances', 'Sport', 'Alimentation'];
+    const cals = state.vie.calendriers.slice();
+    if (centreItems.length) cals.push({ domaine: 'Centre', couleur: '#6E5B9A' });
+    cals.sort((a, b) => {
+      const ia = ORDRE_CAL.indexOf(a.domaine), ib = ORDRE_CAL.indexOf(b.domaine);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.domaine.localeCompare(b.domaine);
+    });
+    const chips = '<div class="chips chips-grille">' +
       '<button type="button" class="chip ' + (filtre === 'tout' ? 'active' : '') + '" data-agenda-dom="tout">Vue générale</button>' +
-      state.vie.calendriers.map((c) =>
+      cals.map((c) =>
         '<button type="button" class="chip chip-dom ' + (filtre === c.domaine ? 'active' : '') + '" data-agenda-dom="' + esc(c.domaine) + '" style="--dom:' + esc(c.couleur) + ';"><span class="dom-dot"></span>' + esc(c.domaine) + '</button>'
       ).join('') +
-      (centreItems.length
-        ? '<button type="button" class="chip chip-dom ' + (filtre === 'Centre' ? 'active' : '') + '" data-agenda-dom="Centre" style="--dom:#6E5B9A;"><span class="dom-dot"></span>Centre bouddhiste</button>'
-        : '') +
     '</div>';
 
     const jours = Object.keys(parJour).sort();
@@ -1036,7 +1064,9 @@
             '<h3 class="section-title">' + esc(j === today ? 'Aujourd\'hui' : (V.jourNom(j) + ' ' + formatDateShort(j))) + '</h3>' +
             '<div class="card">' + parJour[j].map((a) => rowHtml(a, false)).join('') + '</div>'
           ).join('')
-        : '<div class="card"><p class="muted" style="margin:0;">Rien dans les deux prochaines semaines.</p></div>') +
+        : '<div class="card"><p class="muted" style="margin:0;">' + (filtre === 'Gabriel'
+            ? 'L\'horaire de travail de Gabriel viendra ici. Dis ses quarts à Claude (« Gabriel travaille lundi de 8 h à 16 h »), ou partage son Google Agenda : son identifiant va dans l\'onglet Calendriers, à la ligne Gabriel.'
+            : 'Rien dans les deux prochaines semaines.') + '</p></div>') +
       (plusTard.length
         ? '<h3 class="section-title">Plus tard</h3><div class="card">' + plusTard.map((a) => rowHtml(a, false)).join('') + '</div>'
         : '') +
@@ -1115,6 +1145,7 @@
     { id: 'sport', icon: '🧗', titre: 'Sport', sub: 'Escalade, exercices au travail, yoga' },
     { id: 'alimentation', icon: '🥕', titre: 'Alimentation', sub: 'Plan de la semaine, épicerie, répertoire' },
     { id: 'journal', icon: '📓', titre: 'Journal des intentions', sub: 'Les intentions et leur suite' },
+    { id: 'bilans', icon: '📅', titre: 'Calendrier des bilans', sub: 'Le résumé de chaque bilan du soir' },
     { id: 'sante', icon: '🌙', titre: 'Sommeil et écrans', sub: 'Observations factuelles' },
     { id: 'relation', icon: '🤝', titre: 'Relation', sub: 'Section discrète' }
   ];
@@ -1213,6 +1244,43 @@
 
   function vide(t) { return '<p class="muted" style="margin:0;">' + esc(t) + '</p>'; }
 
+  function renderBilansCalendrier(bl) {
+    const today = F.isoOf(state.dash.now);
+    const mois = state.bilanMois || today.slice(0, 7);
+    const an = Number(mois.slice(0, 4));
+    const m = Number(mois.slice(5, 7));
+    const premier = new Date(an, m - 1, 1);
+    const nbJours = new Date(an, m, 0).getDate();
+    const decal = (premier.getDay() + 6) % 7; // lundi en premier
+    const nomMois = premier.toLocaleDateString('fr-CA', { month: 'long', year: 'numeric' });
+    const cases = [];
+    for (let i = 0; i < decal; i++) cases.push('<span class="bcal-vide"></span>');
+    for (let j = 1; j <= nbJours; j++) {
+      const iso = mois + '-' + String(j).padStart(2, '0');
+      const a = !!bl.parDate[iso];
+      const cls = 'bcal-jour' + (a ? ' bcal-a' : '') + (iso === today ? ' bcal-auj' : '') + (iso === state.bilanJour ? ' bcal-choisi' : '');
+      cases.push('<button type="button" class="' + cls + '" data-bilan-jour="' + iso + '"' + (a ? '' : ' aria-label="' + j + ', pas de bilan"') + '>' + j + '</button>');
+    }
+    const choisi = state.bilanJour && bl.parDate[state.bilanJour];
+    const dernier = Object.keys(bl.parDate).sort().reverse()[0];
+    const montre = choisi || (!state.bilanJour && dernier ? bl.parDate[dernier] : null);
+    return (
+      '<div class="card">' +
+        '<div class="bcal-tete">' +
+          '<button type="button" class="btn-ghost btn-small" data-bilan-mois="-1" aria-label="Mois précédent">‹</button>' +
+          '<strong>' + esc(majuscule(nomMois)) + '</strong>' +
+          '<button type="button" class="btn-ghost btn-small" data-bilan-mois="1" aria-label="Mois suivant">›</button>' +
+        '</div>' +
+        '<div class="bcal-grille">' + ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => '<span class="bcal-nom">' + d + '</span>').join('') + cases.join('') + '</div>' +
+        '<p class="sub-note" style="margin:8px 0 0;">Un point = un bilan écrit ce soir-là. Touche un jour pour le relire.</p>' +
+      '</div>' +
+      (montre
+        ? '<h3 class="section-title">' + esc(majuscule(V.jourNom(montre.date))) + ' ' + esc(formatDateShort(montre.date)) + (montre.titre ? ' · ' + esc(montre.titre) : '') + '</h3>' +
+          '<div class="card"><p style="margin:0;white-space:pre-line;">' + esc(montre.resume) + '</p></div>'
+        : '<div class="card">' + vide(state.bilanJour ? 'Pas de bilan ce jour-là.' : 'Le premier bilan du soir apparaîtra ici.') + '</div>')
+    );
+  }
+
   function renderMoiSub(id) {
     const v = state.vie;
     const item = MOI_ITEMS.find((x) => x.id === id) || MOI_ITEMS[0];
@@ -1306,6 +1374,7 @@
           '<h3 class="section-title">' + esc(j.jour) + ' ' + esc(formatDateShort(j.date)) + '</h3>' +
           '<div class="card">' + j.items.map((i) =>
             '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(i.texte) + (i.raison ? ' <span class="muted">' + esc(i.raison) + '</span>' : '') + '</div>' +
+            ((i.minimale || i.pleine) ? '<div class="item-meta">' + (i.minimale ? 'Minimale : ' + esc(i.minimale) : '') + (i.minimale && i.pleine ? ' · ' : '') + (i.pleine ? 'Pleine : ' + esc(i.pleine) : '') + '</div>' : '') +
             '<div class="item-meta">' + (i.faite ? 'Version ' + esc(i.faite) : (j.date === F.isoOf(state.dash.now) ? 'Pas encore cochée' : 'Non cochée')) + (i.notes ? ' · ' + esc(i.notes) : '') + '</div></div></div>'
           ).join('') + '</div>'
         ).join('') : '<div class="card">' + vide('Aucune intention notée pour l\'instant.') + '</div>') +
@@ -1313,6 +1382,8 @@
         '<div class="card">' +
           (jr.ressentis.length ? jr.ressentis.map((r) => '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(r.texte) + '</div><div class="item-meta">' + esc(r.mois) + '</div></div></div>').join('') : vide('Une fois par mois, quelques phrases sur ce que l\'application change.')) +
         '</div>';
+    } else if (id === 'bilans') {
+      body = renderBilansCalendrier(v.bilans);
     } else if (id === 'sante') {
       const sa = v.sante;
       body =
@@ -1565,6 +1636,18 @@
     });
     document.querySelectorAll('[data-moi]').forEach((el) => {
       el.onclick = () => navigate('moi', el.getAttribute('data-moi'), true);
+    });
+    document.querySelectorAll('[data-bilan-jour]').forEach((el) => {
+      el.onclick = () => { const j = el.getAttribute('data-bilan-jour'); state.bilanJour = state.bilanJour === j ? '' : j; render(); };
+    });
+    document.querySelectorAll('[data-bilan-mois]').forEach((el) => {
+      el.onclick = () => {
+        const base = state.bilanMois || F.isoOf(state.dash.now).slice(0, 7);
+        const d = new Date(Number(base.slice(0, 4)), Number(base.slice(5, 7)) - 1 + Number(el.getAttribute('data-bilan-mois')), 1);
+        state.bilanMois = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        state.bilanJour = '';
+        render();
+      };
     });
     document.querySelectorAll('[data-agenda-dom]').forEach((el) => {
       el.onclick = () => { state.agendaDomaine = el.getAttribute('data-agenda-dom'); render(); };

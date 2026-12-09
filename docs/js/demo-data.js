@@ -143,7 +143,8 @@
         ['Spiritualité', '#6E5B9A', ''],
         ['Sport', '#3B7A57', ''],
         ['Alimentation', '#B86B27', ''],
-        ['Personnel', '#5A6E65', 'principal']
+        ['Personnel', '#5A6E65', 'principal'],
+        ['Gabriel', '#A0527D', '']
       ],
       Météo: [
         ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher', 'Matin', 'Soir'],
@@ -219,10 +220,15 @@
         [addDays(today, -1), 150, '23:20', ''],
         [addDays(today, -2), 60, '21:30', '']
       ],
+      Bilans: [
+        ['Date', 'Titre', 'Résumé'],
+        [addDays(today, -1), 'Journée calme', 'Exemple de résumé fictif : marche le matin, travail tranquille, souper simple. Ce qui en ressort : se coucher un peu plus tôt.'],
+        [addDays(today, -3), 'Belle soirée', 'Exemple fictif : méditation de 10 minutes, appel à un ami, lecture avant de dormir.']
+      ],
       Pensées: [
-        ['ID', 'Ordre', 'Texte', 'Date ajout', 'Source'],
-        ['P-1', 1, 'Une seule chose à la fois : la prochaine action suffit pour aujourd\'hui.', t, 'Conseil de Sélian'],
-        ['P-2', 2, 'Une journée sautée n\'efface rien : on repart d\'aujourd\'hui.', t, 'Conseil de Sélian']
+        ['ID', 'Ordre', 'Texte', 'Date ajout', 'Source', 'Pour le', 'Moment'],
+        ['P-1', 1, 'Une seule chose à la fois : la prochaine action suffit pour aujourd\'hui.', t, 'Conseil de Sélian', t, 'matin'],
+        ['P-2', 2, 'Une journée sautée n\'efface rien : on repart d\'aujourd\'hui.', t, 'Conseil de Sélian', t, 'soir']
       ],
       Réglages: [
         ['Clé', 'Valeur', 'Description'],

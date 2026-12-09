@@ -170,11 +170,14 @@
         dateReleve: String(c['Date relevé'] || '').trim()
       };
     });
+    // Compte courant = seulement les comptes bancaires ; les cartes de crédit sont montrées à part (montant à payer).
+    function estCarte(c) { const t = c.type.toLowerCase(); return t === 'carte' || t.indexOf('crédit') !== -1 || t.indexOf('credit') !== -1; }
     const soldeCourant = round2(
       comptes
-        .filter(function (c) { return c.type.toLowerCase() !== 'secours'; })
+        .filter(function (c) { return c.type.toLowerCase() !== 'secours' && !estCarte(c); })
         .reduce(function (acc, c) { return acc + c.solde; }, 0)
     );
+    const cartesPerso = comptes.filter(estCarte).map(function (c) { return { nom: c.nom, aPayer: round2(Math.abs(c.solde)), date: c.dateReleve }; });
     const soldeSecours = round2(
       comptes
         .filter(function (c) { return c.type.toLowerCase() === 'secours'; })
@@ -430,6 +433,8 @@
         ordre: parseNumber(p['Ordre']) || 999,
         texte: String(p['Texte'] || p['Pensée'] || '').trim(),
         date: String(p['Date ajout'] || '').trim(),
+        pourLe: String(p['Pour le'] || '').trim().slice(0, 10),
+        moment: String(p['Moment'] || '').trim().toLowerCase(),
         source: String(p['Source'] || '').trim()
       };
     }).filter(function (p) { return p.texte; })
@@ -456,6 +461,7 @@
       totalFixesTTC: totalFixesTTC,
       disponibleApresFixes: disponibleApresFixes,
       soldeCourant: soldeCourant,
+      cartesPerso: cartesPerso,
       budgets: budgetsAvecSuivi,
       totalBudgetsAlloues: totalBudgetsAlloues,
       nonAttribue: nonAttribue,

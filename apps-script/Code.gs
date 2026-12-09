@@ -757,9 +757,15 @@ function initialiserModele() {
       rows: []
     },
     {
+      name: 'Bilans',
+      color: '#8E7CC3',
+      headers: ['Date', 'Titre', 'Résumé'],
+      rows: []
+    },
+    {
       name: 'Pensées',
       color: '#C27BA0',
-      headers: ['ID', 'Ordre', 'Texte', 'Date ajout', 'Source'],
+      headers: ['ID', 'Ordre', 'Texte', 'Date ajout', 'Source', 'Pour le', 'Moment'],
       rows: [
         ['P-1', 1, 'Une seule chose à la fois : la prochaine action suffit pour aujourd\'hui.', Utilities.formatDate(new Date(), 'America/Toronto', 'yyyy-MM-dd'), 'Conseil de Sélian']
       ]

@@ -196,7 +196,7 @@
   /* ---------- Agenda par domaine ---------- */
   const COULEURS_DEFAUT = {
     'Travail': '#3D7394', 'Finances': '#8C6A4A', 'Spiritualité': '#6E5B9A',
-    'Sport': '#3B7A57', 'Alimentation': '#B86B27', 'Démarches': '#5A6E65', 'Personnel': '#5A6E65'
+    'Sport': '#3B7A57', 'Alimentation': '#B86B27', 'Démarches': '#5A6E65', 'Personnel': '#5A6E65', 'Gabriel': '#A0527D'
   };
   function computeCalendriers(raw, agenda) {
     const map = {};
@@ -282,6 +282,16 @@
       jours: Object.keys(parJour).sort().reverse().map(function (d) { return { date: d, jour: jourNom(d), items: parJour[d] }; }),
       ressentis: ressentis
     };
+  }
+
+  /* ---------- Bilans : un résumé par jour, écrit au bilan du soir ---------- */
+  function computeBilans(raw) {
+    const list = rows(raw, 'Bilans').map(function (b) {
+      return { date: str(b['Date']).slice(0, 10), titre: str(b['Titre']), resume: str(b['Résumé'] || b['Resume']) };
+    }).filter(function (b) { return b.date && b.resume; });
+    const parDate = {};
+    list.forEach(function (b) { parDate[b.date] = b; });
+    return { parDate: parDate, total: list.length };
   }
 
   /* ---------- Spiritualité ---------- */
@@ -416,6 +426,7 @@
       meteo: computeMeteo(raw, now),
       moment: computeMoment(reg, now),
       journal: computeJournalIntentions(raw, now),
+      bilans: computeBilans(raw),
       spiritualite: computeSpiritualite(raw, now),
       sport: computeSport(raw, reg, now, dash.fixes),
       alimentation: computeAlimentation(raw, now),
