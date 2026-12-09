@@ -154,7 +154,7 @@
     const code = Math.max.apply(null, idx.map((i) => Number(h.weather_code[i] || 0)));
     return resumeCode(code) + ', ' + temp + ' °C' + (proba >= 20 ? ', ' + proba + ' % de risque' : '');
   }
-  let horaireMeteo = null, horaireMeteoA = 0, horaireMeteoEnCours = false;
+  let horaireMeteo = null, meteoActuelle = null, meteoJours = null, horaireMeteoA = 0, horaireMeteoEnCours = false;
   function appliquerMoments() {
     if (!horaireMeteo || !state.vie) return false;
     let change = false;
@@ -163,25 +163,40 @@
       if (!m.matin) { m.matin = momentHoraire(horaireMeteo, m.date, 7, 9); change = change || !!m.matin; }
       if (!m.soir) { m.soir = momentHoraire(horaireMeteo, m.date, 16, 18); change = change || !!m.soir; }
     });
-    return change;
+    // Demain absent du Sheet (ex. avant la mise à jour de 18 h) : on le bâtit avec les prévisions en direct.
+    if (!state.vie.meteo.demain && meteoJours) {
+      const dm = F.isoOf(new Date(state.dash.now.getTime() + 86400000));
+      const i = meteoJours.time.indexOf(dm);
+      if (i !== -1) {
+        state.vie.meteo.demain = {
+          date: dm, resume: resumeCode(Number(meteoJours.weather_code[i])),
+          max: String(Math.round(meteoJours.temperature_2m_max[i])), min: String(Math.round(meteoJours.temperature_2m_min[i])),
+          matin: momentHoraire(horaireMeteo, dm, 7, 9), soir: momentHoraire(horaireMeteo, dm, 16, 18), enDirect: true
+        };
+        change = true;
+      }
+    }
+    return change || !!meteoActuelle;
   }
+  /** Prévisions en direct (Open-Meteo), relues au plus toutes les 15 minutes. */
   function completerMeteoMoments() {
     const v = state.vie, reg = state.dash && state.dash.reglages;
     if (!v || !reg) return;
-    const manque = [v.meteo.aujourdhui, v.meteo.demain].some((m) => m && (!m.matin || !m.soir));
-    if (!manque) return;
-    if (horaireMeteo && Date.now() - horaireMeteoA < 3600000) { appliquerMoments(); return; }
+    if (horaireMeteo && Date.now() - horaireMeteoA < 15 * 60000) { appliquerMoments(); return; }
     const lat = parseFloat(String(reg.meteo_latitude || '').replace(',', '.'));
     const lon = parseFloat(String(reg.meteo_longitude || '').replace(',', '.'));
     if (!isFinite(lat) || !isFinite(lon) || horaireMeteoEnCours) return;
     horaireMeteoEnCours = true;
     fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat.toFixed(4) + '&longitude=' + lon.toFixed(4) +
-      '&hourly=temperature_2m,precipitation_probability,weather_code&timezone=America%2FToronto&forecast_days=3')
+      '&current=temperature_2m,apparent_temperature,weather_code' +
+      '&hourly=temperature_2m,precipitation_probability,weather_code' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=America%2FToronto&forecast_days=3')
       .then((r) => r.json())
       .then((j) => {
         horaireMeteoEnCours = false;
         if (!j || !j.hourly || !j.hourly.time) return;
-        horaireMeteo = j.hourly; horaireMeteoA = Date.now();
+        horaireMeteo = j.hourly; meteoJours = j.daily || null; horaireMeteoA = Date.now();
+        meteoActuelle = j.current && typeof j.current.temperature_2m === 'number' ? j.current : null;
         if (appliquerMoments()) render();
       })
       .catch(() => { horaireMeteoEnCours = false; });
@@ -354,15 +369,32 @@
       '</div>';
 
     const m = vie.meteo.aujourdhui;
-    const meteo = m
+    const md = vie.meteo.demain;
+    const jourAuj = majuscule(nomJour(F.isoOf(d.now)));
+    const maintenant = meteoActuelle
+      ? 'maintenant ' + Math.round(meteoActuelle.temperature_2m) + ' °C' +
+        (Math.abs(meteoActuelle.apparent_temperature - meteoActuelle.temperature_2m) >= 3 ? ' (ressenti ' + Math.round(meteoActuelle.apparent_temperature) + ')' : '') +
+        ', ' + resumeCode(Number(meteoActuelle.weather_code)).toLowerCase()
+      : '';
+    const ligneAuj = (m || maintenant)
       ? '<div class="meteo-line">' +
-          '<span aria-hidden="true">' + meteoIcone(m) + '</span>' +
-          '<span><strong>' + esc(majuscule(nomJour(m.date))) + '</strong> : ' + esc(m.resume) + (m.max !== '' ? ', ' + esc(m.max) + ' °C' : '') +
-            (m.transport ? ' : <strong>' + esc(m.transport) + '</strong>' + (m.depart ? ', départ ' + esc(formatHeure(m.depart)) : '') : '') +
-            ((m.matin || m.soir) ? '<span class="meteo-moments">' + (m.matin ? 'Matin : ' + esc(m.matin) : '') + (m.matin && m.soir ? ' · ' : '') + (m.soir ? 'Retour (vers 17 h) : ' + esc(m.soir) : '') + '</span>' : '') +
+          '<span aria-hidden="true">' + (m ? meteoIcone(m) : '🌤️') + '</span>' +
+          '<span><strong>' + esc(jourAuj) + '</strong>' + (maintenant ? ', ' + esc(maintenant) : '') +
+            (m ? '<span class="meteo-moments">Aujourd\'hui : ' + esc(m.resume) + (m.max !== '' ? ', max ' + esc(m.max) + ' °C' : '') +
+              (m.transport ? ' · <strong>' + esc(m.transport) + '</strong>' + (m.depart ? ', départ ' + esc(formatHeure(m.depart)) : '') : '') + '</span>' : '') +
           '</span>' +
         '</div>'
       : '<div class="meteo-line"><span aria-hidden="true">🌤️</span><span class="muted">Météo pas encore calculée pour aujourd\'hui.</span></div>';
+    const ligneDemain = md
+      ? '<div class="meteo-line">' +
+          '<span aria-hidden="true">' + meteoIcone(md) + '</span>' +
+          '<span><strong>Demain, ' + esc(nomJour(md.date)) + '</strong> : ' + esc(md.resume) +
+            (md.max !== '' ? ', ' + esc(md.min) + ' à ' + esc(md.max) + ' °C' : '') +
+            ((md.matin || md.soir) ? '<span class="meteo-moments">' + (md.matin ? 'Matin : ' + esc(md.matin) : '') + (md.matin && md.soir ? '<br>' : '') + (md.soir ? 'Vers 17 h : ' + esc(md.soir) : '') + '</span>' : '') +
+          '</span>' +
+        '</div>'
+      : '';
+    const meteo = ligneAuj + ligneDemain;
 
     const action = prochaine
       ? '<section class="card next-action" aria-label="Prochaine action">' +
@@ -435,8 +467,6 @@
         '<div class="card">' +
           '<p style="margin:0 0 6px;"><span aria-hidden="true">' + meteoIcone(demain) + '</span> <strong>' + esc(majuscule(nomJour(demain.date))) + '</strong> : ' + esc(demain.resume) +
             (demain.max !== '' ? ', ' + esc(demain.min) + ' à ' + esc(demain.max) + ' °C' : '') + '.</p>' +
-          (demain.matin ? '<p style="margin:0 0 6px;">Le matin : ' + esc(demain.matin) + '.</p>' : '') +
-          (demain.soir ? '<p style="margin:0 0 6px;">Au retour, vers 17 h : ' + esc(demain.soir) + '.</p>' : '') +
           (demain.transport ? '<p style="margin:0 0 6px;">Transport suggéré : <strong>' + esc(demain.transport) + '</strong>' + (demain.raison ? ' (' + esc(demain.raison) + ')' : '') + (demain.depart ? ', départ ' + esc(formatHeure(demain.depart)) : '') + '.</p>' : '') +
           ((demain.lever || demain.coucher)
             ? '<p style="margin:0;">Coucher conseillé ce soir : <strong>' + esc(formatHeure(demain.coucher)) + '</strong>. Lever : <strong>' + esc(formatHeure(demain.lever)) + '</strong>.</p>'

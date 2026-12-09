@@ -21,7 +21,7 @@ function onOpen() {
     .createMenu('☀️ Mon plein potentiel')
     .addItem('1. Initialiser les onglets et formules', 'initialiserModele')
     .addItem('2. Créer le lien magique 1-clic (téléphone)', 'afficherLienConnexion')
-    .addItem('3. Activer la préparation de demain (chaque jour vers 18 h)', 'installerDeclencheurs')
+    .addItem('3. Activer les mises à jour (7 h, 18 h, 22 h et agenda chaque heure)', 'installerDeclencheurs')
     .addItem('Ajouter les nouvelles photos de repas (sans analyse)', 'importerPhotosRepas')
     .addSeparator()
     .addItem('Préparer demain maintenant (météo, transport, agendas)', 'preparerDemain')
@@ -892,10 +892,12 @@ function installerDeclencheurs() {
     if (['preparerDemain', 'synchroAgenda'].indexOf(t.getHandlerFunction()) !== -1) ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('synchroAgenda').timeBased().everyHours(1).create();
-  ScriptApp.newTrigger('preparerDemain').timeBased().everyDays(1).atHour(17).nearMinute(45).create();
-  // Mise à jour du matin : la météo du soir (retour) est plus juste le jour même.
-  ScriptApp.newTrigger('preparerDemain').timeBased().everyDays(1).atHour(5).nearMinute(45).create();
-  try { SpreadsheetApp.getUi().alert('✅ La préparation tournera chaque jour vers 6 h et vers 18 h, et l\'agenda se synchronise toutes les heures.'); } catch (e) { Logger.log('✅ La préparation tournera chaque jour vers 6 h et vers 18 h, et l\'agenda se synchronise toutes les heures.'); }
+  // Météo relue pour être prête vers 7 h, 18 h et 22 h (Google lance chaque déclencheur dans un intervalle d'environ 15 minutes).
+  [6, 17, 21].forEach(function (h) {
+    ScriptApp.newTrigger('preparerDemain').timeBased().everyDays(1).atHour(h).nearMinute(45).create();
+  });
+  const msg = '✅ La météo et la préparation se mettent à jour chaque jour vers 7 h, 18 h et 22 h, et l\'agenda se synchronise toutes les heures.';
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { Logger.log(msg); }
 }
 
 /**
