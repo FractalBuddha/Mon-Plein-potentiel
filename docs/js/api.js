@@ -270,6 +270,12 @@
       for (let i = 1; i < rows.length; i++) {
         if (rows[i][h.indexOf('ID')] === p.id) { rows[i][h.indexOf('État')] = p.etat === 'Payé' ? 'Payé' : 'À payer'; break; }
       }
+    } else if (action === 'addDette') {
+      const rows = data['Dettes'] || (data['Dettes'] = [['ID', 'Date', 'Personne', 'Sens', 'Montant', 'État', 'Note']]);
+      const h = rows[0];
+      const n = rows.length;
+      const v = { 'ID': 'DT-' + (100 + n), 'Date': new Date().toISOString().slice(0, 10), 'Personne': p.personne, 'Sens': p.sens === 'Je dois' ? 'Je dois' : 'On me doit', 'Montant': Number(p.montant), 'État': 'À payer', 'Note': p.note || '' };
+      rows.push(h.map(function (k) { return v[k] !== undefined ? v[k] : ''; }));
     } else if (action === 'setRepas') {
       const rows = data['Repas'] || [];
       const h = rows[0] || [];

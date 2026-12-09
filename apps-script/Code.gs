@@ -110,6 +110,9 @@ function doPost(e) {
       case 'setDette':
         result = setDette_(body.id, body.etat);
         break;
+      case 'addDette':
+        result = addDette_(body.personne, body.sens, body.montant, body.note);
+        break;
       default:
         return jsonResponse_({ ok: false, error: 'Action d\'écriture non autorisée.' });
     }
@@ -411,6 +414,35 @@ function setDette_(id, etat) {
     }
   }
   throw new Error('Dette introuvable.');
+}
+
+/** Dettes : ajoute une dette saisie dans l'app (À payer par défaut). */
+function addDette_(personne, sens, montant, note) {
+  personne = String(personne || '').trim().slice(0, 80);
+  const m = Math.round(Number(String(montant).replace(',', '.')) * 100) / 100;
+  if (!personne) throw new Error('Indique la personne.');
+  if (!(m > 0) || m > 1000000) throw new Error('Montant invalide.');
+  const sh = getSheetOrThrow_('Dettes');
+  const data = sh.getDataRange().getValues();
+  const headers = data[0].map(String);
+  let max = 0;
+  const colId = findCol_(headers, ['ID']);
+  for (let i = 1; i < data.length; i++) {
+    const n = parseInt(String(data[i][colId]).replace(/\D/g, ''), 10);
+    if (n > max) max = n;
+  }
+  const tz = Session.getScriptTimeZone();
+  const valeurs = {
+    'ID': 'DT-' + (max + 1),
+    'Date': Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'),
+    'Personne': personne,
+    'Sens': sens === 'Je dois' ? 'Je dois' : 'On me doit',
+    'Montant': m,
+    'État': 'À payer',
+    'Note': String(note || '').trim().slice(0, 500)
+  };
+  sh.appendRow(headers.map(function (h) { return valeurs[h.trim()] !== undefined ? valeurs[h.trim()] : ''; }));
+  return valeurs;
 }
 
 /** Modifie la fiche d'un repas : nom, ingrédients et étapes (une ligne chacun). */

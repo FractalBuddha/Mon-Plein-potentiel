@@ -120,7 +120,70 @@
     applyThemeFromReglages(state.dash.reglages);
     // Le soir, à l'heure de la routine, l'application passe d'elle-même en thème sombre et calme
     document.body.setAttribute('data-soir', state.vie.moment.themeSoir ? '1' : '0');
+    completerMeteoMoments();
     render();
+  }
+
+  /* Météo du matin et du retour : si le Sheet ne les a pas encore, l'app les calcule elle-même
+     (Open-Meteo, heure par heure, coordonnées des Réglages). */
+  const NOMS_JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  function nomJour(isoDate) {
+    const p = String(isoDate || '').split('-').map(Number);
+    if (p.length !== 3 || !p[0]) return '';
+    return NOMS_JOURS[new Date(p[0], p[1] - 1, p[2]).getDay()];
+  }
+  function majuscule(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; }
+  function resumeCode(code) {
+    if (code === 0) return 'Ensoleillé';
+    if (code <= 3) return 'Nuageux par moments';
+    if (code <= 48) return 'Brouillard';
+    if (code <= 67 || (code >= 80 && code <= 82)) return 'Pluie';
+    if (code <= 77 || code === 85 || code === 86) return 'Neige';
+    return 'Orages';
+  }
+  function momentHoraire(h, date, debut, fin) {
+    const idx = [];
+    h.time.forEach((t, i) => {
+      const hr = Number(t.slice(11, 13));
+      if (t.slice(0, 10) === date && hr >= debut && hr <= fin) idx.push(i);
+    });
+    if (!idx.length) return '';
+    const temp = Math.round(idx.reduce((a, i) => a + h.temperature_2m[i], 0) / idx.length);
+    const proba = Math.max.apply(null, idx.map((i) => Number(h.precipitation_probability[i] || 0)));
+    const code = Math.max.apply(null, idx.map((i) => Number(h.weather_code[i] || 0)));
+    return resumeCode(code) + ', ' + temp + ' °C' + (proba >= 20 ? ', ' + proba + ' % de risque' : '');
+  }
+  let horaireMeteo = null, horaireMeteoA = 0, horaireMeteoEnCours = false;
+  function appliquerMoments() {
+    if (!horaireMeteo || !state.vie) return false;
+    let change = false;
+    [state.vie.meteo.aujourdhui, state.vie.meteo.demain].forEach((m) => {
+      if (!m) return;
+      if (!m.matin) { m.matin = momentHoraire(horaireMeteo, m.date, 7, 9); change = change || !!m.matin; }
+      if (!m.soir) { m.soir = momentHoraire(horaireMeteo, m.date, 16, 18); change = change || !!m.soir; }
+    });
+    return change;
+  }
+  function completerMeteoMoments() {
+    const v = state.vie, reg = state.dash && state.dash.reglages;
+    if (!v || !reg) return;
+    const manque = [v.meteo.aujourdhui, v.meteo.demain].some((m) => m && (!m.matin || !m.soir));
+    if (!manque) return;
+    if (horaireMeteo && Date.now() - horaireMeteoA < 3600000) { appliquerMoments(); return; }
+    const lat = parseFloat(String(reg.meteo_latitude || '').replace(',', '.'));
+    const lon = parseFloat(String(reg.meteo_longitude || '').replace(',', '.'));
+    if (!isFinite(lat) || !isFinite(lon) || horaireMeteoEnCours) return;
+    horaireMeteoEnCours = true;
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat.toFixed(4) + '&longitude=' + lon.toFixed(4) +
+      '&hourly=temperature_2m,precipitation_probability,weather_code&timezone=America%2FToronto&forecast_days=3')
+      .then((r) => r.json())
+      .then((j) => {
+        horaireMeteoEnCours = false;
+        if (!j || !j.hourly || !j.hourly.time) return;
+        horaireMeteo = j.hourly; horaireMeteoA = Date.now();
+        if (appliquerMoments()) render();
+      })
+      .catch(() => { horaireMeteoEnCours = false; });
   }
 
   /* ========================================================================
@@ -293,7 +356,7 @@
     const meteo = m
       ? '<div class="meteo-line">' +
           '<span aria-hidden="true">' + meteoIcone(m) + '</span>' +
-          '<span>' + esc(m.resume) + (m.max !== '' ? ', ' + esc(m.max) + ' °C' : '') +
+          '<span><strong>' + esc(majuscule(nomJour(m.date))) + '</strong> : ' + esc(m.resume) + (m.max !== '' ? ', ' + esc(m.max) + ' °C' : '') +
             (m.transport ? ' : <strong>' + esc(m.transport) + '</strong>' + (m.depart ? ', départ ' + esc(formatHeure(m.depart)) : '') : '') +
             ((m.matin || m.soir) ? '<span class="meteo-moments">' + (m.matin ? 'Matin : ' + esc(m.matin) : '') + (m.matin && m.soir ? ' · ' : '') + (m.soir ? 'Retour (vers 17 h) : ' + esc(m.soir) : '') + '</span>' : '') +
           '</span>' +
@@ -367,9 +430,9 @@
 
     const demain = vie.meteo.demain;
     const preparer = vie.moment.preparerDemain && demain
-      ? '<h3 class="section-title">Préparer demain</h3>' +
+      ? '<h3 class="section-title">Préparer demain, ' + esc(nomJour(demain.date)) + '</h3>' +
         '<div class="card">' +
-          '<p style="margin:0 0 6px;"><span aria-hidden="true">' + meteoIcone(demain) + '</span> ' + esc(demain.resume) +
+          '<p style="margin:0 0 6px;"><span aria-hidden="true">' + meteoIcone(demain) + '</span> <strong>' + esc(majuscule(nomJour(demain.date))) + '</strong> : ' + esc(demain.resume) +
             (demain.max !== '' ? ', ' + esc(demain.min) + ' à ' + esc(demain.max) + ' °C' : '') + '.</p>' +
           (demain.matin ? '<p style="margin:0 0 6px;">Le matin : ' + esc(demain.matin) + '.</p>' : '') +
           (demain.soir ? '<p style="margin:0 0 6px;">Au retour, vers 17 h : ' + esc(demain.soir) + '.</p>' : '') +
@@ -671,7 +734,8 @@
       (dt.payees.length
         ? '<h3 class="section-title">Réglées</h3><div class="card">' + dt.payees.map(renderDetteRow).join('') + '</div>'
         : '') +
-      '<p class="sub-note">Pour ajouter une dette, dis-le simplement à Claude (« Marc me doit 40 $ pour le souper »). Le détail va dans la note.</p>'
+      '<button type="button" class="btn-primary" id="add-dette-btn" style="width:100%;margin-top:6px;">+ Ajouter une dette</button>' +
+      '<p class="sub-note">Tu peux aussi le dire à Claude (« Marc me doit 40 $ pour le souper »).</p>'
     );
   }
 
@@ -1285,6 +1349,31 @@
     document.getElementById('modal-backdrop').classList.add('hidden');
   }
 
+  function openDetteModal() {
+    openModal(
+      '<h3 style="margin:0 0 10px;">Ajouter une dette</h3>' +
+      '<div class="field"><label for="mod-dt-sens">Sens</label>' +
+        '<select id="mod-dt-sens"><option value="Je dois">Je dois</option><option value="On me doit">On me doit</option></select></div>' +
+      '<div class="field"><label for="mod-dt-pers">Personne</label><input id="mod-dt-pers" type="text" maxlength="80" placeholder="Ex. Marc"></div>' +
+      '<div class="field"><label for="mod-dt-mont">Montant ($)</label><input id="mod-dt-mont" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Ex. 40"></div>' +
+      '<div class="field"><label for="mod-dt-note">Note (facultatif)</label><input id="mod-dt-note" type="text" maxlength="500" placeholder="Ex. souper de vendredi"></div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn-primary" id="mod-dt-save">Enregistrer</button>' +
+        '<button type="button" class="btn-ghost" id="mod-close">Annuler</button>' +
+      '</div>'
+    );
+    document.getElementById('mod-close').onclick = closeModal;
+    document.getElementById('mod-dt-save').onclick = () => {
+      const personne = document.getElementById('mod-dt-pers').value.trim();
+      const montant = parseFloat(String(document.getElementById('mod-dt-mont').value).replace(',', '.'));
+      if (!personne) { showToast('Indique la personne'); return; }
+      if (!(montant > 0)) { showToast('Indique un montant'); return; }
+      const payload = { personne: personne, sens: document.getElementById('mod-dt-sens').value, montant: montant, note: document.getElementById('mod-dt-note').value.trim() };
+      closeModal();
+      runMutation('addDette', payload, 'Dette ajoutée');
+    };
+  }
+
   function openBudgetModal(categorie) {
     const item = state.dash.budgets.find((b) => b.categorie === categorie);
     if (!item) return;
@@ -1463,6 +1552,8 @@
         render();
       };
     });
+    const addDetteBtn = document.getElementById('add-dette-btn');
+    if (addDetteBtn) addDetteBtn.onclick = openDetteModal;
     document.querySelectorAll('[data-edit-budget]').forEach((el) => {
       el.onclick = () => openBudgetModal(el.getAttribute('data-edit-budget'));
     });
