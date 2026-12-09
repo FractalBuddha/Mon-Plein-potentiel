@@ -963,7 +963,14 @@
     const today = F.isoOf(now);
     const limite = F.isoOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14));
     const filtre = state.agendaDomaine;
-    const items = d.agenda.filter((a) => filtre === 'tout' || a.domaine === filtre);
+    // Activités du centre de méditation (onglet Centre) : visibles avec le filtre « Centre » ou « Spiritualité »
+    const centreItems = ((state.vie.spiritualite && state.vie.spiritualite.centre) || []).map((c) => ({
+      id: c.id, date: c.date, heure: c.debut, fin: c.fin, titre: c.titre, domaine: 'Centre',
+      notes: [c.prix, c.notes].filter(Boolean).join(' · '), statut: '', centre: true
+    }));
+    const items = d.agenda.filter((a) => filtre === 'tout' || a.domaine === filtre)
+      .concat(filtre === 'Centre' || filtre === 'Spiritualité' ? centreItems : [])
+      .sort((x, y) => (x.date + (x.heure || '')).localeCompare(y.date + (y.heure || '')));
     const aVenir = items.filter((a) => a.date >= today && a.date <= limite && a.statut.toLowerCase() !== 'fait');
     const plusTard = items.filter((a) => a.date > limite && a.statut.toLowerCase() !== 'fait');
     const faits = items.filter((a) => a.statut.toLowerCase() === 'fait');
@@ -973,6 +980,12 @@
 
     function rowHtml(a, isDone) {
       const annule = a.statut.toLowerCase() === 'annulé';
+      if (a.centre) {
+        return '<div class="list-item agenda-item" style="--dom:#6E5B9A;"><div class="item-left">' +
+          '<span class="item-time">' + esc(formatHeure(a.heure) || '·') + '</span>' +
+          '<div class="item-text"><div class="item-title">' + esc(a.titre) + '</div>' +
+          '<div class="item-meta"><span class="dom-dot"></span>Centre' + (a.fin ? ', jusqu\'à ' + esc(formatHeure(a.fin)) : '') + (a.notes ? ' · ' + esc(a.notes) : '') + '</div></div></div></div>';
+      }
       return (
         '<div class="list-item agenda-item" style="--dom:' + esc(couleurDomaine(a.domaine)) + ';">' +
           '<div class="item-left">' +
@@ -995,6 +1008,9 @@
       state.vie.calendriers.map((c) =>
         '<button type="button" class="chip chip-dom ' + (filtre === c.domaine ? 'active' : '') + '" data-agenda-dom="' + esc(c.domaine) + '" style="--dom:' + esc(c.couleur) + ';"><span class="dom-dot"></span>' + esc(c.domaine) + '</button>'
       ).join('') +
+      (centreItems.length
+        ? '<button type="button" class="chip chip-dom ' + (filtre === 'Centre' ? 'active' : '') + '" data-agenda-dom="Centre" style="--dom:#6E5B9A;"><span class="dom-dot"></span>Centre bouddhiste</button>'
+        : '') +
     '</div>';
 
     const jours = Object.keys(parJour).sort();
