@@ -145,12 +145,19 @@
         ['Finances', '#8C6A4A', ''],
         ['Spiritualité', '#6E5B9A', ''],
         ['Sport', '#3B7A57', ''],
-        ['Alimentation', '#B86B27', '']
+        ['Alimentation', '#B86B27', ''],
+        ['Personnel', '#5A6E65', 'principal']
       ],
       Météo: [
-        ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher'],
-        [t, 'Ensoleillé', 9, 1, 10, 'marche', 'beau temps', '07:25', '06:15', '22:15'],
-        [addDays(today, 1), 'Pluie l\'après-midi', 6, 2, 70, 'voiture', 'pluie ou neige probable', '07:35', '06:25', '22:25']
+        ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher', 'Matin', 'Soir'],
+        [t, 'Ensoleillé', 9, 1, 10, 'marche', 'beau temps', '07:25', '06:15', '22:15', 'Ensoleillé, 3 °C', 'Nuageux par moments, 8 °C'],
+        [addDays(today, 1), 'Pluie l\'après-midi', 6, 2, 70, 'voiture', 'pluie', '07:35', '06:25', '22:25', 'Nuageux par moments, 3 °C', 'Pluie, 5 °C, 70 % de risque']
+      ],
+      Dettes: [
+        ['ID', 'Date', 'Personne', 'Sens', 'Montant', 'État', 'Note'],
+        ['DT-1', addDays(today, -12), 'Alex', 'On me doit', 40, 'À payer', 'Souper au resto, sa part'],
+        ['DT-2', addDays(today, -5), 'Sam', 'Je dois', 25, 'À payer', 'Billet de spectacle'],
+        ['DT-3', addDays(today, -30), 'Alex', 'On me doit', 15, 'Payé', '']
       ],
       Méditations: [
         ['Date', 'Minutes', 'Version', 'Notes'],
@@ -220,7 +227,9 @@
         ['taille_texte', 'normal', 'normal ou grand'],
         ['afficher_coussin', 'non', 'Afficher la carte repliée du coussin'],
         ['seuil_jours_coussin', '30', 'Jours minimaux d\'historique'],
-        ['lien_claude', 'https://claude.ai/projects', 'Projet Claude de l\'application'],
+        ['carte_jour_releve', 27, 'Carte commune : jour du relevé'],
+        ['carte_delai_paiement_jours', 23, 'Carte commune : jours avant la date limite'],
+        ['lien_claude', 'https://claude.ai/new', 'Lien du bouton Claude (ouvre l\'application Claude)'],
         ['part_moi', '55', 'Part au compte conjoint, en % (fictif en démo)'],
         ['nom_partenaire', 'l\'autre personne', 'Nom affiché dans Commun et Relation'],
         ['date_paye_connue', addDays(today, -4), 'Une date de paye passée, pour repérer les mois à trois payes'],

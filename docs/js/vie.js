@@ -94,6 +94,22 @@
     });
     const part = Math.min(100, Math.max(0, num(reg.part_moi) || 0));
     const carte = comptes.find(function (c) { return c.type.toLowerCase() === 'carte'; }) || null;
+    // Cycle de la carte : relevé le même jour chaque mois, paiement exigé quelques semaines plus tard.
+    if (carte) {
+      const jourReleve = Math.round(num(reg.carte_jour_releve)) || 0;
+      const delai = Math.round(num(reg.carte_delai_paiement_jours)) || 0;
+      if (jourReleve >= 1 && jourReleve <= 28 && delai > 0) {
+        const auj = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        // Dernier relevé (passé ou aujourd'hui) et prochain relevé
+        let dernier = new Date(auj.getFullYear(), auj.getMonth(), jourReleve);
+        if (dernier > auj) dernier = new Date(auj.getFullYear(), auj.getMonth() - 1, jourReleve);
+        const prochain = new Date(dernier.getFullYear(), dernier.getMonth() + 1, jourReleve);
+        let echeance = addDays(dernier, delai);
+        if (echeance < auj) echeance = addDays(prochain, delai);
+        carte.finPeriode = iso(prochain);
+        if (!carte.echeance || F.parseIsoDate(carte.echeance) < auj) carte.echeance = iso(echeance);
+      }
+    }
     let rappelCarte = '';
     if (carte && carte.echeance) {
       const ech = F.parseIsoDate(carte.echeance);
@@ -126,6 +142,27 @@
       return { id: str(p['ID']), nom: str(p['Nom']), type: str(p['Type']), valeur: num(p['Valeur']), date: str(p['Date']).slice(0, 10), notes: str(p['Notes']) };
     }).filter(function (p) { return p.nom; });
     return { objectifs: objectifs, placements: placements, totalPlacements: F.round2(placements.reduce(function (a, p) { return a + p.valeur; }, 0)) };
+  }
+
+  /* ---------- Dettes ---------- */
+  function computeDettes(raw) {
+    const list = rows(raw, 'Dettes').map(function (d) {
+      const sens = str(d['Sens']).toLowerCase();
+      return {
+        id: str(d['ID']), date: str(d['Date']).slice(0, 10), personne: str(d['Personne']),
+        onMeDoit: sens.indexOf('me doit') !== -1 || sens.indexOf('à moi') !== -1,
+        montant: F.round2(num(d['Montant'])), paye: str(d['État']).toLowerCase().indexOf('pay') === 0, note: str(d['Note'])
+      };
+    }).filter(function (d) { return d.personne || d.montant; });
+    const ouvertes = list.filter(function (d) { return !d.paye; });
+    const somme = function (arr) { return F.round2(arr.reduce(function (a, d) { return a + d.montant; }, 0)); };
+    return {
+      onMeDoit: ouvertes.filter(function (d) { return d.onMeDoit; }),
+      jeDois: ouvertes.filter(function (d) { return !d.onMeDoit; }),
+      payees: list.filter(function (d) { return d.paye; }),
+      totalOnMeDoit: somme(ouvertes.filter(function (d) { return d.onMeDoit; })),
+      totalJeDois: somme(ouvertes.filter(function (d) { return !d.onMeDoit; }))
+    };
   }
 
   /* ---------- Démarches ---------- */
@@ -182,16 +219,17 @@
    * - sinon : vélo s'il fait au moins 2 °C et peu de pluie, sinon voiture.
    */
   function suggererTransport(meteo, opts) {
+    // La marche est le choix par défaut : un peu de neige se marche très bien.
     const o = opts || {};
     const max = num(meteo.max); const precip = num(meteo.precip);
+    const pluie = num(meteo.pluie); const neige = num(meteo.neige);
     if (o.chargeLourde) return { mode: 'voiture', minutes: 20, raison: 'des choses lourdes à transporter' };
-    if (precip >= 60) return { mode: 'voiture', minutes: 20, raison: 'pluie ou neige probable' };
-    if (max < -15) return { mode: 'voiture', minutes: 20, raison: 'grand froid' };
-    if (max >= 5 && max <= 28 && precip <= 30) {
-      return o.presse ? { mode: 'vélo', minutes: 15, raison: 'beau temps, départ serré' } : { mode: 'marche', minutes: 30, raison: 'beau temps' };
-    }
-    if (max >= 2 && precip <= 30) return { mode: 'vélo', minutes: 15, raison: 'temps frais mais sec' };
-    return { mode: 'voiture', minutes: 20, raison: 'temps incertain' };
+    if (pluie >= 5 || (precip >= 70 && max > 2 && neige < 1)) return { mode: 'voiture', minutes: 20, raison: 'pluie' };
+    if (neige >= 10) return { mode: 'voiture', minutes: 20, raison: 'grosse bordée de neige' };
+    if (max < -22) return { mode: 'voiture', minutes: 20, raison: 'grand froid' };
+    if (o.presse && max >= 5 && precip <= 30) return { mode: 'vélo', minutes: 15, raison: 'beau temps, départ serré' };
+    if (neige > 0) return { mode: 'marche', minutes: 30, raison: 'un peu de neige, ça se marche' };
+    return { mode: 'marche', minutes: 30, raison: max >= 5 ? 'beau temps' : 'temps sec' };
   }
 
   function computeMeteo(raw, now) {
@@ -199,7 +237,8 @@
       return {
         date: str(m['Date']).slice(0, 10), resume: str(m['Résumé']), max: m['Max'], min: m['Min'],
         precip: m['Précipitations (%)'], transport: str(m['Transport']), raison: str(m['Raison']),
-        depart: str(m['Départ']), lever: str(m['Lever']), coucher: str(m['Coucher'])
+        depart: str(m['Départ']), lever: str(m['Lever']), coucher: str(m['Coucher']),
+        matin: str(m['Matin']), soir: str(m['Soir'])
       };
     });
     const t = iso(now); const dm = iso(addDays(now, 1));
@@ -353,6 +392,7 @@
       commun: computeCommun(raw, reg, now),
       longTerme: computeLongTerme(raw),
       demarches: computeDemarches(raw, now),
+      dettes: computeDettes(raw),
       calendriers: computeCalendriers(raw, dash.agenda),
       meteo: computeMeteo(raw, now),
       moment: computeMoment(reg, now),

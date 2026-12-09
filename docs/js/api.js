@@ -264,6 +264,12 @@
           break;
         }
       }
+    } else if (action === 'setDette') {
+      const rows = data['Dettes'] || [];
+      const h = rows[0] || [];
+      for (let i = 1; i < rows.length; i++) {
+        if (rows[i][h.indexOf('ID')] === p.id) { rows[i][h.indexOf('État')] = p.etat === 'Payé' ? 'Payé' : 'À payer'; break; }
+      }
     } else if (action === 'setRepas') {
       const rows = data['Repas'] || [];
       const h = rows[0] || [];

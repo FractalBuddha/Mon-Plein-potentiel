@@ -32,7 +32,7 @@
     demarchesFiltre: 'toutes',
     demarcheOuverte: '',
     showAttente: false,
-    showFaites: false,
+    showFaites: true,
     relationOpen: false,
     repasOuvert: '',
     photos: {}
@@ -76,6 +76,34 @@
     el.classList.remove('hidden');
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => el.classList.add('hidden'), 2800);
+  }
+
+  /**
+   * « C'est fait » avec un petit délai annulable : rien n'est enregistré
+   * avant la fin du délai, et « Annuler » remet tout comme avant.
+   */
+  function faitAvecDelai(bouton, action) {
+    const DELAI = 4000;
+    if (faitAvecDelai._en) { clearTimeout(faitAvecDelai._en.t); faitAvecDelai._en.run(); }
+    if (bouton) { bouton.disabled = true; bouton.textContent = '✓ Fait'; }
+    let bar = document.getElementById('undo-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'undo-bar';
+      bar.className = 'undo-bar';
+      document.body.appendChild(bar);
+    }
+    bar.innerHTML = '<span>Marqué comme fait</span><button type="button">Annuler</button>';
+    bar.classList.remove('hidden');
+    const en = { run: () => { faitAvecDelai._en = null; bar.classList.add('hidden'); action(); } };
+    en.t = setTimeout(en.run, DELAI);
+    faitAvecDelai._en = en;
+    bar.querySelector('button').onclick = () => {
+      clearTimeout(en.t);
+      faitAvecDelai._en = null;
+      bar.classList.add('hidden');
+      render();
+    };
   }
 
   function applyThemeFromReglages(reg) {
@@ -201,7 +229,9 @@
   /** Petite icône discrète qui ouvre le projet Claude (« Parler à Claude »). */
   function talkIcon() {
     const reg = state.dash.reglages || {};
-    const href = reg.lien_claude || 'https://claude.ai/projects';
+    // Ouvre simplement l'application Claude (sur le téléphone, le lien ouvre l'app installée).
+    const lien = reg.lien_claude && reg.lien_claude.indexOf('/projects') === -1 ? reg.lien_claude : 'https://claude.ai/new';
+    const href = lien;
     return '<a class="btn-icon btn-talk-icon" href="' + esc(href) + '" target="_blank" rel="noopener" ' +
       'aria-label="Parler à Claude" title="Parler à Claude">' +
       '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
@@ -265,6 +295,7 @@
           '<span aria-hidden="true">' + meteoIcone(m) + '</span>' +
           '<span>' + esc(m.resume) + (m.max !== '' ? ', ' + esc(m.max) + ' °C' : '') +
             (m.transport ? ' : <strong>' + esc(m.transport) + '</strong>' + (m.depart ? ', départ ' + esc(formatHeure(m.depart)) : '') : '') +
+            ((m.matin || m.soir) ? '<span class="meteo-moments">' + (m.matin ? 'Matin : ' + esc(m.matin) : '') + (m.matin && m.soir ? ' · ' : '') + (m.soir ? 'Retour (vers 17 h) : ' + esc(m.soir) : '') + '</span>' : '') +
           '</span>' +
         '</div>'
       : '<div class="meteo-line"><span aria-hidden="true">🌤️</span><span class="muted">Météo pas encore calculée pour aujourd\'hui.</span></div>';
@@ -340,6 +371,8 @@
         '<div class="card">' +
           '<p style="margin:0 0 6px;"><span aria-hidden="true">' + meteoIcone(demain) + '</span> ' + esc(demain.resume) +
             (demain.max !== '' ? ', ' + esc(demain.min) + ' à ' + esc(demain.max) + ' °C' : '') + '.</p>' +
+          (demain.matin ? '<p style="margin:0 0 6px;">Le matin : ' + esc(demain.matin) + '.</p>' : '') +
+          (demain.soir ? '<p style="margin:0 0 6px;">Au retour, vers 17 h : ' + esc(demain.soir) + '.</p>' : '') +
           (demain.transport ? '<p style="margin:0 0 6px;">Transport suggéré : <strong>' + esc(demain.transport) + '</strong>' + (demain.raison ? ' (' + esc(demain.raison) + ')' : '') + (demain.depart ? ', départ ' + esc(formatHeure(demain.depart)) : '') + '.</p>' : '') +
           ((demain.lever || demain.coucher)
             ? '<p style="margin:0;">Coucher conseillé ce soir : <strong>' + esc(formatHeure(demain.coucher)) + '</strong>. Lever : <strong>' + esc(formatHeure(demain.lever)) + '</strong>.</p>'
@@ -350,7 +383,9 @@
     const soir = vie.moment.estSoir
       ? '<section class="card soir-card">' +
           '<p class="card-label">Fin de journée</p>' +
-          '<p style="margin:0 0 8px;">C\'est l\'heure de la routine du soir. Si tu veux, raconte ta journée à Claude : cinq à dix minutes, puis il te propose les changements un par un.</p>' +
+          '<p style="margin:0 0 8px;">C\'est l\'heure du bilan du soir, en version légère : cinq à dix minutes avec Sélian.</p>' +
+          '<a class="btn-primary btn-small bilan-btn" href="' + esc((state.dash.reglages || {}).lien_claude && (state.dash.reglages || {}).lien_claude.indexOf('/projects') === -1 ? state.dash.reglages.lien_claude : 'https://claude.ai/new') + '" target="_blank" rel="noopener">Ouvrir Claude</a>' +
+          '<p class="sub-note" style="margin:6px 0 8px;">Commence par : <strong>Bilan du soir</strong></p>' +
           (d.intentions.length
             ? '<p class="sub-note" style="margin:0 0 8px;">Intentions du jour : ' + d.intentions.map((i) => esc(i.texte) + ' (' + (i.faite ? esc(i.faite) : 'pas cochée') + ')').join(', ') + '.</p>'
             : '') +
@@ -365,14 +400,14 @@
       '</button>';
 
     const penseeHtml = pensee
-      ? '<div class="thought-banner">' +
+      ? '<div class="thought-banner thought-top">' +
           '<div class="thought-banner-label">Pensée du jour</div>' +
           '<p class="thought-banner-text">' + esc(pensee.texte) + '</p>' +
           '<p class="thought-source">— ' + esc(pensee.source || 'Conseil de Sélian') + '</p>' +
         '</div>'
       : '';
 
-    return head + renderDemoBanner() + meteo + soir + action + intentions + saillants + preparer + chiffre + penseeHtml +
+    return head + penseeHtml + renderDemoBanner() + meteo + soir + action + intentions + saillants + preparer + chiffre +
       '<p class="sub-note" style="text-align:center;margin-top:18px;">' +
         '<span class="sync-dot ' + (state.syncing ? 'syncing' : '') + '"></span>' +
         (Api.isLive() ? (state.syncing ? 'Synchronisation...' : 'Connecté à ton Google Sheet') : 'Données de démonstration locales') +
@@ -402,6 +437,7 @@
       { id: 'fixes', label: 'Fixes' },
       { id: 'historique', label: 'Historique' },
       { id: 'commun', label: 'Commun' },
+      { id: 'dettes', label: 'Dettes' },
       { id: 'longterme', label: 'Long terme' }
     ];
 
@@ -411,6 +447,7 @@
     else if (state.budgetTab === 'fixes') body = renderBudgetFixes();
     else if (state.budgetTab === 'historique') body = renderBudgetHistorique();
     else if (state.budgetTab === 'commun') body = renderCommun();
+    else if (state.budgetTab === 'dettes') body = renderDettes();
     else if (state.budgetTab === 'longterme') body = renderLongTerme();
 
     return (
@@ -585,7 +622,9 @@
       (c.rappelCarte ? '<div class="card alert-card">' + esc(c.rappelCarte) + '</div>' : '') +
       (c.carte
         ? '<div class="card"><div class="list-item"><div class="item-left"><span class="item-icon">💳</span><div class="item-text"><div class="item-title">' + esc(c.carte.nom) + '</div><div class="item-meta">' +
-            (c.carte.echeance ? 'Échéance le ' + esc(formatDateShort(c.carte.echeance)) : '') + (c.carte.notes ? ' · ' + esc(c.carte.notes) : '') +
+            (c.carte.echeance ? 'Paiement au plus tard le ' + esc(formatDateShort(c.carte.echeance)) : '') +
+            (c.carte.finPeriode ? ' · fin de la période le ' + esc(formatDateShort(c.carte.finPeriode)) : '') +
+            (c.carte.notes ? ' · ' + esc(c.carte.notes) : '') +
           '</div></div></div><div class="item-amount">' + esc(F.formatMoney(c.carte.solde, true)) + '</div></div></div>'
         : '') +
       (c.surplus
@@ -603,6 +642,36 @@
         '<div class="list-item"><span class="muted">Épicerie commune</span><strong>' + esc(F.formatMoney(c.totalEpicerieMois, true)) + '</strong></div>' +
         (c.depensesMois.length ? c.depensesMois.map((x) => renderExpenseRow(Object.assign({ icone: x.source.toLowerCase().indexOf('carte') !== -1 ? '💳' : '🏦' }, x))).join('') : '<p class="muted" style="margin:0;">Aucune dépense commune ce mois-ci.</p>') +
       '</div>'
+    );
+  }
+
+  function renderDetteRow(d) {
+    return (
+      '<div class="list-item">' +
+        '<div class="item-text" style="flex:1;">' +
+          '<div class="item-title">' + esc(d.personne || '—') + '</div>' +
+          '<div class="item-meta">' + (d.date ? esc(formatDateShort(d.date)) : '') + (d.note ? (d.date ? ' · ' : '') + esc(d.note) : '') + '</div>' +
+        '</div>' +
+        '<div style="text-align:right;">' +
+          '<div class="item-amount">' + esc(F.formatMoney(d.montant, false)) + '</div>' +
+          '<button type="button" class="btn-secondary btn-small" data-dette="' + esc(d.id) + '" data-dette-etat="' + (d.paye ? 'À payer' : 'Payé') + '">' + (d.paye ? '↩ À payer' : 'Marquer payé') + '</button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderDettes() {
+    const dt = state.vie.dettes;
+    const bloc = (titre, list, total) =>
+      '<h3 class="section-title">' + titre + (list.length ? ' · ' + esc(F.formatMoney(total, false)) : '') + '</h3>' +
+      '<div class="card">' + (list.length ? list.map(renderDetteRow).join('') : '<p class="muted" style="margin:0;">Rien pour l\'instant.</p>') + '</div>';
+    return (
+      bloc('On me doit', dt.onMeDoit, dt.totalOnMeDoit) +
+      bloc('Je dois', dt.jeDois, dt.totalJeDois) +
+      (dt.payees.length
+        ? '<h3 class="section-title">Réglées</h3><div class="card">' + dt.payees.map(renderDetteRow).join('') + '</div>'
+        : '') +
+      '<p class="sub-note">Pour ajouter une dette, dis-le simplement à Claude (« Marc me doit 40 $ pour le souper »). Le détail va dans la note.</p>'
     );
   }
 
@@ -1307,8 +1376,11 @@
     document.querySelectorAll('[data-action-done]').forEach((el) => {
       el.onclick = () => {
         const id = el.getAttribute('data-action-done');
-        if (el.getAttribute('data-kind') === 'demarche') runMutation('setDemarche', { id: id, etat: 'Fait' }, 'Noté. Prochaine action affichée.');
-        else runMutation('setAction', { id: id, statut: 'Fait' }, 'Noté. Prochaine action affichée.');
+        const estDemarche = el.getAttribute('data-kind') === 'demarche';
+        faitAvecDelai(el, () => {
+          if (estDemarche) runMutation('setDemarche', { id: id, etat: 'Fait' }, 'Noté. Prochaine action affichée.');
+          else runMutation('setAction', { id: id, statut: 'Fait' }, 'Noté. Prochaine action affichée.');
+        });
       };
     });
     document.querySelectorAll('[data-moi]').forEach((el) => {
@@ -1336,7 +1408,14 @@
           const n = state.dash.now;
           payload.relancer = F.isoOf(new Date(n.getFullYear(), n.getMonth(), n.getDate() + 7));
         }
-        runMutation('setDemarche', payload, etat === 'Fait' ? 'Noté' : (etat === 'En attente' ? 'En attente, elle reviendra dans 7 jours' : 'Remise à faire'));
+        const go = () => runMutation('setDemarche', payload, etat === 'Fait' ? 'Noté' : (etat === 'En attente' ? 'En attente, elle reviendra dans 7 jours' : 'Remise à faire'));
+        if (etat === 'Fait') faitAvecDelai(el, go); else go();
+      };
+    });
+    document.querySelectorAll('[data-dette]').forEach((el) => {
+      el.onclick = () => {
+        const etat = el.getAttribute('data-dette-etat');
+        runMutation('setDette', { id: el.getAttribute('data-dette'), etat: etat }, etat === 'Payé' ? 'Noté comme payé' : 'Remis à payer');
       };
     });
     document.querySelectorAll('[data-repas]').forEach((el) => {
