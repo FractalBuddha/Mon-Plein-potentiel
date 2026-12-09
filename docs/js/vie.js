@@ -297,6 +297,13 @@
     }).filter(function (c) { return c.texte && c.livre; }) // jamais de citation sans source
       // La citation choisie par Sélian (bilan du soir) passe en premier ; la plus récente d'abord.
       .sort(function (a, b) { return (b.choisieLe || '').localeCompare(a.choisieLe || ''); });
+    // Trois citations au plus : celles choisies par Sélian d'abord, puis les autres à tour de rôle selon le jour.
+    const choisies = citations.filter(function (c) { return c.choisieLe; }).slice(0, 3);
+    const autres = citations.filter(function (c) { return !c.choisieLe; });
+    const jourNum = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 86400000);
+    const tour = [];
+    for (let i = 0; i < autres.length && choisies.length + tour.length < 3; i++) tour.push(autres[(jourNum + i) % autres.length]);
+    const citationsVisibles = choisies.concat(tour);
     // Activités du centre de méditation (onglet Centre, tiré des calendriers mensuels du centre)
     const auj = iso(now);
     const centre = rows(raw, 'Centre').map(function (c) {
@@ -309,7 +316,7 @@
       centre: centre,
       semaine: semaine.map(function (m) { return Object.assign({ jour: jourNom(m.date) }, m); }),
       minutesSemaine: semaine.reduce(function (a, m) { return a + m.minutes; }, 0),
-      citations: citations
+      citations: citationsVisibles
     };
   }
 

@@ -1227,7 +1227,7 @@
         '<h3 class="section-title">Citations</h3>' +
         '<div class="card">' +
           (sp.citations.length ? sp.citations.map((c, i) =>
-            (i === 0 && c.choisieLe ? '<p class="card-label" style="margin:0 0 4px;">Choisie par Sélian' + (c.pourquoi ? ' : ' + esc(c.pourquoi) : '') + '</p>' : '') +
+            (c.choisieLe ? '<p class="card-label" style="margin:0 0 4px;">Choisie par Sélian' + (c.pourquoi ? ' : ' + esc(c.pourquoi) : '') + '</p>' : '') +
             '<blockquote class="citation" role="button" tabindex="0" data-citation="' + esc(c.id) + '">« ' + esc(c.texte) + ' »<footer>' + esc(c.livre) + (c.chapitre ? ', ' + esc(c.chapitre) : '') + (c.page ? ', p. ' + esc(c.page) : '') + ' · <span class="lien-doux">ouvrir le livre</span></footer></blockquote>'
           ).join('') : vide('Les citations exactes viendront des livres déposés dans le Drive, toujours avec le livre et le chapitre. Jamais de citation de mémoire.')) +
         '</div>' +
