@@ -25,6 +25,7 @@
     histFrom: '',
     histTo: '',
     agendaShowDone: false,
+    centreTout: false,
     autresActionsOpen: false,
     vie: null,
     moiTab: '', // '' | spiritualite | sport | alimentation | relation | journal | sante
@@ -1158,7 +1159,12 @@
     let body = '';
     if (id === 'spiritualite') {
       const sp = v.spiritualite;
-      const centre = state.dash.agenda.filter((a) => a.domaine === 'Spiritualité' && a.date >= F.isoOf(state.dash.now)).slice(0, 4);
+      const limite = F.isoOf(new Date(state.dash.now.getTime() + 7 * 86400000));
+      const tousCentre = sp.centre || [];
+      const centre = state.centreTout ? tousCentre : tousCentre.filter((c) => c.date <= limite);
+      const ligneCentre = (c) => '<div class="list-item"><div class="item-text"><div class="item-title">' + esc(c.titre) + '</div>' +
+        '<div class="item-meta">' + esc(majuscule(c.jour)) + ' ' + esc(formatDateShort(c.date)) + (c.debut ? ', ' + esc(formatHeure(c.debut)) + (c.fin ? ' à ' + esc(formatHeure(c.fin)) : '') : '') +
+        (c.prix ? ' · ' + esc(c.prix) : '') + (c.notes ? ' · ' + esc(c.notes) : '') + '</div></div></div>';
       body =
         '<h3 class="section-title">Méditation cette semaine</h3>' +
         '<div class="card">' +
@@ -1174,9 +1180,12 @@
             '<blockquote class="citation">« ' + esc(c.texte) + ' »<footer>' + esc(c.livre) + (c.chapitre ? ', ' + esc(c.chapitre) : '') + (c.page ? ', p. ' + esc(c.page) : '') + '</footer></blockquote>'
           ).join('') : vide('Les citations exactes viendront des livres déposés dans le Drive, toujours avec le livre et le chapitre. Jamais de citation de mémoire.')) +
         '</div>' +
-        '<h3 class="section-title">Au centre</h3>' +
+        '<h3 class="section-title">Au centre' + (state.centreTout ? '' : ', cette semaine') + '</h3>' +
         '<div class="card">' +
-          (centre.length ? centre.map((a) => '<div class="list-item"><div class="item-text"><div class="item-title">' + esc(a.titre) + '</div><div class="item-meta">' + esc(V.jourNom(a.date)) + ' ' + esc(formatDateShort(a.date)) + (a.heure ? ', ' + esc(formatHeure(a.heure)) : '') + '</div></div></div>').join('') : vide('Rien de prévu au centre.')) +
+          (centre.length ? centre.map(ligneCentre).join('') : vide('Rien au centre cette semaine.')) +
+          (tousCentre.length > centre.length || state.centreTout
+            ? '<button type="button" class="btn-ghost btn-small" id="centre-tout" style="margin-top:8px;">' + (state.centreTout ? 'Voir seulement cette semaine' : 'Voir tout le calendrier (' + tousCentre.length + ')') + '</button>'
+            : '') +
         '</div>' +
         '<p class="sub-note">Le rappel du yoga des six sessions passe par Google Agenda. Les questions de tradition se posent à un enseignant du centre.</p>';
     } else if (id === 'sport') {
@@ -1552,6 +1561,8 @@
         render();
       };
     });
+    const centreBtn = document.getElementById('centre-tout');
+    if (centreBtn) centreBtn.onclick = () => { state.centreTout = !state.centreTout; render(); };
     const addDetteBtn = document.getElementById('add-dette-btn');
     if (addDetteBtn) addDetteBtn.onclick = openDetteModal;
     document.querySelectorAll('[data-edit-budget]').forEach((el) => {

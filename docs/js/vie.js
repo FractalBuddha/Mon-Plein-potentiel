@@ -294,7 +294,16 @@
     const citations = rows(raw, 'Citations').map(function (c) {
       return { id: str(c['ID']), texte: str(c['Texte']), livre: str(c['Livre']), chapitre: str(c['Chapitre']), page: str(c['Page']) };
     }).filter(function (c) { return c.texte && c.livre; }); // jamais de citation sans source
+    // Activités du centre de méditation (onglet Centre, tiré des calendriers mensuels du centre)
+    const auj = iso(now);
+    const centre = rows(raw, 'Centre').map(function (c) {
+      return { id: str(c['ID']), date: str(c['Date']).slice(0, 10), debut: str(c['Début']), fin: str(c['Fin']),
+        titre: str(c['Activité']), prix: str(c['Prix']), notes: str(c['Notes']) };
+    }).filter(function (c) { return c.date && c.titre && c.date >= auj; })
+      .sort(function (a, b) { return (a.date + a.debut).localeCompare(b.date + b.debut); })
+      .map(function (c) { return Object.assign({ jour: jourNom(c.date) }, c); });
     return {
+      centre: centre,
       semaine: semaine.map(function (m) { return Object.assign({ jour: jourNom(m.date) }, m); }),
       minutesSemaine: semaine.reduce(function (a, m) { return a + m.minutes; }, 0),
       citations: citations

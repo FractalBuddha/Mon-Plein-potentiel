@@ -165,6 +165,13 @@
       Citations: [
         ['ID', 'Texte', 'Livre', 'Chapitre', 'Page']
       ],
+      Centre: [
+        ['ID', 'Date', 'Début', 'Fin', 'Activité', 'Prix', 'Notes'],
+        ['CE-1', addDays(today, 0), '18:00', '18:30', 'Méditation guidée', '3 $', 'Exemple fictif'],
+        ['CE-2', addDays(today, 1), '16:00', '17:15', 'Prières pour tous', 'Gratuit', ''],
+        ['CE-3', addDays(today, 3), '10:00', '11:15', 'Cours et méditation : un sujet d\'exemple', '12 $', 'Exemple fictif'],
+        ['CE-4', addDays(today, 9), '09:00', '17:00', 'Journée retraite', '', 'Bienvenue à tous']
+      ],
       Sport: [
         ['Date', 'Activité', 'Version', 'Minutes', 'Notes'],
         [addDays(today, -2), 'Escalade', 'pleine', 90, ''],

@@ -727,6 +727,7 @@ function initialiserModele() {
     { name: 'Météo', color: '#3D7394', headers: ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher', 'Matin', 'Soir'], rows: [] },
     { name: 'Méditations', color: '#6E5B9A', headers: ['Date', 'Minutes', 'Version', 'Notes'], rows: [] },
     { name: 'Citations', color: '#6E5B9A', headers: ['ID', 'Texte', 'Livre', 'Chapitre', 'Page'], rows: [] },
+    { name: 'Centre', color: '#6E5B9A', headers: ['ID', 'Date', 'Début', 'Fin', 'Activité', 'Prix', 'Notes'], rows: [] },
     { name: 'Sport', color: '#3B7A57', headers: ['Date', 'Activité', 'Version', 'Minutes', 'Notes'], rows: [] },
     { name: 'Repas', color: '#B86B27', headers: ['ID', 'Nom', 'Description', 'Photo', 'Ingrédients', 'Étapes', 'Notes', 'Ajouté le', 'Source', 'Analysé'], rows: [] },
     { name: 'Plan semaine', color: '#B86B27', headers: ['Date', 'Moment', 'Repas', 'Notes'], rows: [] },

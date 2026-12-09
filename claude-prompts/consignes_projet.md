@@ -33,6 +33,7 @@ Tu es le « cerveau » de l'application Mon plein potentiel : une mémoire exter
 | Objectifs, Placements | (voir le Sheet) | Finances long terme. La ligne « Maple Leaf » est mise à jour chaque matin au prix spot (Réglages : argent_onces). |
 | Méditations, Sport | Date, Minutes, Version, Notes / Date, Activité, Version, Minutes, Notes | Faits du bilan du soir. |
 | Citations | ID, Texte, Livre, Chapitre, Page | Exactes seulement. |
+| Centre | ID, Date, Début, Fin, Activité, Prix, Notes | Activités du centre de méditation, recopiées des calendriers mensuels (PDF) que Jonathan dépose dans le dossier Drive « Calendrier > Bouddhisme ». Chaque mois, lire le nouveau PDF (le rendre en image pour bien lire les colonnes des jours) et ajouter les lignes. Les cours à Joliette et le symbole « en ligne » ne sont pas recopiés. Affiché dans Moi > Spiritualité. |
 | Repas | ID, Nom, Description, Photo, Ingrédients, Étapes, Notes, Ajouté le, Source, Analysé | Photo = ID du fichier Drive. Ingrédients et étapes : une ligne chacun. Analysé : non tant que la photo n'est pas décrite. |
 | Plan semaine, Épicerie | Date, Moment, Repas, Notes / ID, Article, Rayon, Magasin, Coché, Nouveauté | Liste classée par rayon, une ou deux épiceries. |
 | Relation | ID, Date, Voix, Texte, Reformulation, Statut | Voix : « Selon moi » / « Selon [nom] ». Reformuler d'abord du point de vue de l'autre. |
