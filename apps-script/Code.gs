@@ -757,6 +757,12 @@ function initialiserModele() {
       rows: []
     },
     {
+      name: 'Écrans',
+      color: '#76A5AF',
+      headers: ['Date', 'Minutes', 'Déverrouillages', 'Applis principales', 'Dernière utilisation', 'Source'],
+      rows: []
+    },
+    {
       name: 'Bilans',
       color: '#8E7CC3',
       headers: ['Date', 'Titre', 'Résumé'],

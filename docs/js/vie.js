@@ -403,8 +403,13 @@
     }).filter(function (p) { return p.date >= debutSemaine; });
     const minutesSemaine = prog.reduce(function (a, p) { return a + p.minutes; }, 0);
     const soirsTard = prog.filter(function (p) { const m = minutesOf(p.fin); return m !== null && (m >= 22 * 60 + 30 || m < 4 * 60); }).length;
+    const ecrans = rows(raw, 'Écrans').map(function (e) {
+      return { date: str(e['Date']).slice(0, 10), minutes: num(e['Minutes']), deverrouillages: num(e['Déverrouillages']), applis: str(e['Applis principales']), derniere: str(e['Dernière utilisation']) };
+    }).filter(function (e) { return e.date >= debut; }).sort(function (a, b) { return b.date.localeCompare(a.date); })
+      .map(function (e) { return Object.assign({ jour: jourNom(e.date) }, e); });
     return {
       sommeil: sommeil,
+      ecrans: ecrans,
       programmationHeures: Math.round(minutesSemaine / 6) / 10,
       repereHeures: num(reg.repere_programmation_h) || null,
       soirsTard: soirsTard

@@ -1395,6 +1395,13 @@
           ).join('') : vide('Rien de noté.')) +
           '<p class="sub-note" style="margin:8px 0 0;">Des observations à montrer au médecin, pas des conclusions.</p>' +
         '</div>' +
+        '<h3 class="section-title">Téléphone, sept derniers jours</h3>' +
+        '<div class="card">' +
+          ((sa.ecrans || []).length ? sa.ecrans.map((x) =>
+            '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(majuscule(x.jour)) + ' : ' + esc(Math.floor(x.minutes / 60) + ' h ' + String(Math.round(x.minutes % 60)).padStart(2, '0')) + '</div>' +
+            '<div class="item-meta">' + [x.deverrouillages ? x.deverrouillages + ' déverrouillages' : '', x.derniere ? 'dernière utilisation ' + esc(formatHeure(x.derniere)) : '', x.applis ? esc(x.applis) : ''].filter(Boolean).join(' · ') + '</div></div></div>'
+          ).join('') : vide('Les données de StayFree apparaîtront ici après le premier export.')) +
+        '</div>' +
         '<h3 class="section-title">Programmation cette semaine</h3>' +
         '<div class="card">' +
           '<p style="margin:0;">' + esc(String(sa.programmationHeures).replace('.', ',')) + ' h' + (sa.repereHeures ? ' (repère : ' + esc(sa.repereHeures) + ' h)' : '') + '.' +

@@ -220,6 +220,11 @@
         [addDays(today, -1), 150, '23:20', ''],
         [addDays(today, -2), 60, '21:30', '']
       ],
+      Écrans: [
+        ['Date', 'Minutes', 'Déverrouillages', 'Applis principales', 'Dernière utilisation', 'Source'],
+        [addDays(today, -1), 185, 64, 'Navigateur, Messages', '22:40', 'Exemple fictif'],
+        [addDays(today, -2), 140, 51, 'Musique, Cartes', '21:55', 'Exemple fictif']
+      ],
       Bilans: [
         ['Date', 'Titre', 'Résumé'],
         [addDays(today, -1), 'Journée calme', 'Exemple de résumé fictif : marche le matin, travail tranquille, souper simple. Ce qui en ressort : se coucher un peu plus tôt.'],

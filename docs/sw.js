@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'mon-plein-potentiel-';
-const CACHE_NAME = CACHE_PREFIX + 'v16';
+const CACHE_NAME = CACHE_PREFIX + 'v17';
 const ASSETS = [
   './',
   './index.html',
