@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'mon-plein-potentiel-';
-const CACHE_NAME = CACHE_PREFIX + 'v12';
+const CACHE_NAME = CACHE_PREFIX + 'v13';
 const ASSETS = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())
   );
 });
 
@@ -41,7 +41,8 @@ self.addEventListener('fetch', (event) => {
   // Cache-first pour l'interface (ouverture instantanée), puis mise à jour silencieuse en arrière-plan
   event.respondWith(
     caches.match(req).then((cached) => {
-      const networkFetch = fetch(req).then((res) => {
+      // « no-cache » : toujours revalider auprès du serveur, pour ne jamais garder une vieille version.
+      const networkFetch = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));

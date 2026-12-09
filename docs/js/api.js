@@ -156,6 +156,16 @@
     return null;
   }
 
+  /** Passage du livre autour d'une citation (lu par le script dans le Drive, jamais copié dans le dépôt). */
+  async function fetchPassage(citationId) {
+    const cfg = loadConfig();
+    if (!isLive(cfg)) return { ok: false, error: 'En démo, le livre n\'est pas relié.' };
+    const url = cfg.url + (cfg.url.indexOf('?') === -1 ? '?' : '&') +
+      'action=passage&id=' + encodeURIComponent(citationId) + '&token=' + encodeURIComponent(cfg.token);
+    const res = await fetch(url, { method: 'GET', credentials: 'omit', redirect: 'follow' });
+    return res.json();
+  }
+
   async function testConnection(url, token) {
     const endpoint = url.trim() + (url.indexOf('?') === -1 ? '?' : '&') +
       'action=ping&token=' + encodeURIComponent(token.trim());
@@ -321,6 +331,7 @@
     fetchLiveData: fetchLiveData,
     fetchImage: fetchImage,
     fetchPhoto: fetchPhoto,
+    fetchPassage: fetchPassage,
     testConnection: testConnection,
     mutate: mutate
   };

@@ -292,8 +292,11 @@
     }).filter(function (m) { return m.date; }).sort(function (a, b) { return b.date.localeCompare(a.date); });
     const semaine = meditations.filter(function (m) { return m.date >= debut; });
     const citations = rows(raw, 'Citations').map(function (c) {
-      return { id: str(c['ID']), texte: str(c['Texte']), livre: str(c['Livre']), chapitre: str(c['Chapitre']), page: str(c['Page']) };
-    }).filter(function (c) { return c.texte && c.livre; }); // jamais de citation sans source
+      return { id: str(c['ID']), texte: str(c['Texte']), livre: str(c['Livre']), chapitre: str(c['Chapitre']), page: str(c['Page']),
+        choisieLe: str(c['Choisie le']).slice(0, 10), pourquoi: str(c['Pourquoi']) };
+    }).filter(function (c) { return c.texte && c.livre; }) // jamais de citation sans source
+      // La citation choisie par Sélian (bilan du soir) passe en premier ; la plus récente d'abord.
+      .sort(function (a, b) { return (b.choisieLe || '').localeCompare(a.choisieLe || ''); });
     // Activités du centre de méditation (onglet Centre, tiré des calendriers mensuels du centre)
     const auj = iso(now);
     const centre = rows(raw, 'Centre').map(function (c) {

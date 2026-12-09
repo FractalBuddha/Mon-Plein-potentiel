@@ -52,6 +52,9 @@ function doGet(e) {
     if (action === 'data') {
       return jsonResponse_({ ok: true, data: getData_() });
     }
+    if (action === 'passage') {
+      return jsonResponse_(getPassage_(params.id));
+    }
     return jsonResponse_({ ok: false, error: 'Action inconnue.' });
   } catch (err) {
     return jsonResponse_({ ok: false, error: String(err && err.message ? err.message : err) });
@@ -173,6 +176,36 @@ function getData_() {
  * Lit une photo au hasard dans le dossier Drive « Belles images » (lecture seule).
  * Utilise getThumbnail() en priorité pour charger vite même pour les grosses photos de téléphone.
  */
+/**
+ * Passage du livre autour d'une citation (onglet Citations : colonnes « ID Drive » et « Section »).
+ * Seuls les fichiers nommés dans l'onglet Citations peuvent être lus ; le livre reste dans le Drive.
+ */
+function getPassage_(citationId) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Citations');
+  if (!sh) return { ok: false, error: 'Onglet Citations introuvable.' };
+  const data = sh.getDataRange().getValues();
+  const h = data[0].map(String);
+  const cId = findCol_(h, ['ID']), cTexte = findCol_(h, ['Texte']), cDrive = findCol_(h, ['ID Drive']),
+    cSection = findCol_(h, ['Section']), cChap = findCol_(h, ['Chapitre']), cLivre = findCol_(h, ['Livre']);
+  const row = data.slice(1).find(function (r) { return String(r[cId]).trim() === String(citationId || '').trim(); });
+  if (!row || cDrive === -1 || cSection === -1 || !row[cDrive] || !row[cSection]) return { ok: false, error: 'Pas de livre relié à cette citation.' };
+  const blob = DriveApp.getFileById(String(row[cDrive]).trim()).getBlob().setContentType('application/zip');
+  const section = String(row[cSection]).trim();
+  const fichier = Utilities.unzip(blob).find(function (b) { return b.getName().split('/').pop() === section; });
+  if (!fichier) return { ok: false, error: 'Section introuvable dans le livre.' };
+  const html = fichier.getDataAsString('UTF-8');
+  const paras = html.split(/<\/(?:p|h[1-6]|li)>/i).map(function (x) {
+    return x.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&#160;/g, ' ').replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+  }).filter(function (x) { return x; });
+  const norm = function (t) { return String(t).replace(/[’']/g, "'").replace(/\s+/g, ' ').trim().toLowerCase(); };
+  const debutCitation = norm(row[cTexte]).slice(0, 60);
+  let idx = paras.findIndex(function (p) { return norm(p).indexOf(debutCitation) !== -1; });
+  if (idx === -1) idx = 0;
+  const de = Math.max(0, idx - 12), a = Math.min(paras.length, idx + 13);
+  return { ok: true, livre: String(row[cLivre] || ''), chapitre: String(row[cChap] || ''), paragraphes: paras.slice(de, a), indexCitation: idx - de };
+}
+
 function getRandomImage_() {
   try {
     const folderId = getReglageValue_('dossier_belles_images');
@@ -726,7 +759,7 @@ function initialiserModele() {
       rows: [['Travail', '#3D7394', ''], ['Finances', '#8C6A4A', ''], ['Spiritualité', '#6E5B9A', ''], ['Sport', '#3B7A57', ''], ['Alimentation', '#B86B27', ''], ['Personnel', '#5A6E65', 'principal']] },
     { name: 'Météo', color: '#3D7394', headers: ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher', 'Matin', 'Soir'], rows: [] },
     { name: 'Méditations', color: '#6E5B9A', headers: ['Date', 'Minutes', 'Version', 'Notes'], rows: [] },
-    { name: 'Citations', color: '#6E5B9A', headers: ['ID', 'Texte', 'Livre', 'Chapitre', 'Page'], rows: [] },
+    { name: 'Citations', color: '#6E5B9A', headers: ['ID', 'Texte', 'Livre', 'Chapitre', 'Page', 'ID Drive', 'Section', 'Choisie le', 'Pourquoi'], rows: [] },
     { name: 'Centre', color: '#6E5B9A', headers: ['ID', 'Date', 'Début', 'Fin', 'Activité', 'Prix', 'Notes'], rows: [] },
     { name: 'Sport', color: '#3B7A57', headers: ['Date', 'Activité', 'Version', 'Minutes', 'Notes'], rows: [] },
     { name: 'Repas', color: '#B86B27', headers: ['ID', 'Nom', 'Description', 'Photo', 'Ingrédients', 'Étapes', 'Notes', 'Ajouté le', 'Source', 'Analysé'], rows: [] },

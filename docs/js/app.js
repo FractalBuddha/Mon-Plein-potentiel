@@ -376,8 +376,12 @@
         (Math.abs(meteoActuelle.apparent_temperature - meteoActuelle.temperature_2m) >= 3 ? ' (ressenti ' + Math.round(meteoActuelle.apparent_temperature) + ')' : '') +
         ', ' + resumeCode(Number(meteoActuelle.weather_code)).toLowerCase()
       : '';
+    // Toucher la météo ouvre MétéoMédia (l'application si elle est installée), pour la ville des Réglages.
+    const villeMM = String(d.reglages.meteomedia_ville || '').trim().replace(/^\/+|\/+$/g, '');
+    const lienMM = (vue) => villeMM && /^[a-z0-9\-\/]+$/i.test(villeMM)
+      ? ' data-meteo-lien="https://www.meteomedia.com/fr/ville/ca/' + esc(villeMM) + '/' + vue + '" role="link" tabindex="0" style="cursor:pointer;"' : '';
     const ligneAuj = (m || maintenant)
-      ? '<div class="meteo-line">' +
+      ? '<div class="meteo-line"' + lienMM('actuelle') + '>' +
           '<span aria-hidden="true">' + (m ? meteoIcone(m) : '🌤️') + '</span>' +
           '<span><strong>' + esc(jourAuj) + '</strong>' + (maintenant ? ', ' + esc(maintenant) : '') +
             (m ? '<span class="meteo-moments">Aujourd\'hui : ' + esc(m.resume) + (m.max !== '' ? ', max ' + esc(m.max) + ' °C' : '') +
@@ -386,7 +390,7 @@
         '</div>'
       : '<div class="meteo-line"><span aria-hidden="true">🌤️</span><span class="muted">Météo pas encore calculée pour aujourd\'hui.</span></div>';
     const ligneDemain = md
-      ? '<div class="meteo-line">' +
+      ? '<div class="meteo-line"' + lienMM('horaire') + '>' +
           '<span aria-hidden="true">' + meteoIcone(md) + '</span>' +
           '<span><strong>Demain, ' + esc(nomJour(md.date)) + '</strong> : ' + esc(md.resume) +
             (md.max !== '' ? ', ' + esc(md.min) + ' à ' + esc(md.max) + ' °C' : '') +
@@ -1222,8 +1226,9 @@
         '</div>' +
         '<h3 class="section-title">Citations</h3>' +
         '<div class="card">' +
-          (sp.citations.length ? sp.citations.map((c) =>
-            '<blockquote class="citation">« ' + esc(c.texte) + ' »<footer>' + esc(c.livre) + (c.chapitre ? ', ' + esc(c.chapitre) : '') + (c.page ? ', p. ' + esc(c.page) : '') + '</footer></blockquote>'
+          (sp.citations.length ? sp.citations.map((c, i) =>
+            (i === 0 && c.choisieLe ? '<p class="card-label" style="margin:0 0 4px;">Choisie par Sélian' + (c.pourquoi ? ' : ' + esc(c.pourquoi) : '') + '</p>' : '') +
+            '<blockquote class="citation" role="button" tabindex="0" data-citation="' + esc(c.id) + '">« ' + esc(c.texte) + ' »<footer>' + esc(c.livre) + (c.chapitre ? ', ' + esc(c.chapitre) : '') + (c.page ? ', p. ' + esc(c.page) : '') + ' · <span class="lien-doux">ouvrir le livre</span></footer></blockquote>'
           ).join('') : vide('Les citations exactes viendront des livres déposés dans le Drive, toujours avec le livre et le chapitre. Jamais de citation de mémoire.')) +
         '</div>' +
         '<h3 class="section-title">Au centre' + (state.centreTout ? '' : ', cette semaine') + '</h3>' +
@@ -1429,6 +1434,27 @@
     };
   }
 
+  async function openPassage(citationId) {
+    const c = (state.vie.spiritualite.citations || []).find((x) => x.id === citationId);
+    if (!c) return;
+    openModal('<h3 style="margin:0 0 6px;">' + esc(c.livre) + '</h3><p class="muted" style="margin:0 0 10px;">' + esc(c.chapitre) + '</p><p class="muted">Ouverture du livre…</p>');
+    let r;
+    try { r = await Api.fetchPassage(citationId); } catch (e) { r = { ok: false, error: 'Connexion impossible.' }; }
+    if (document.getElementById('modal-backdrop').classList.contains('hidden')) return;
+    const corps = r && r.ok && r.paragraphes
+      ? '<div class="lecteur" id="lecteur">' + r.paragraphes.map((p, i) =>
+          '<p' + (i === r.indexCitation ? ' class="passage-cite" id="passage-cite"' : '') + '>' + esc(p) + '</p>').join('') + '</div>'
+      : '<blockquote class="citation">« ' + esc(c.texte) + ' »</blockquote><p class="muted">' + esc((r && r.error) || 'Livre non disponible.') + '</p>';
+    openModal(
+      '<h3 style="margin:0 0 4px;">' + esc(c.livre) + '</h3><p class="muted" style="margin:0 0 10px;">' + esc(c.chapitre) + '</p>' + corps +
+      '<div class="modal-actions"><button type="button" class="btn-ghost" id="mod-close">Fermer</button></div>'
+    );
+    document.getElementById('mod-close').onclick = closeModal;
+    const cible = document.getElementById('passage-cite');
+    const lecteur = document.getElementById('lecteur');
+    if (cible && lecteur) lecteur.scrollTop = Math.max(0, cible.offsetTop - lecteur.offsetTop - 40);
+  }
+
   function openBudgetModal(categorie) {
     const item = state.dash.budgets.find((b) => b.categorie === categorie);
     if (!item) return;
@@ -1606,6 +1632,12 @@
         state.expandedIds[k] = !state.expandedIds[k];
         render();
       };
+    });
+    document.querySelectorAll('[data-citation]').forEach((el) => {
+      el.onclick = () => openPassage(el.getAttribute('data-citation'));
+    });
+    document.querySelectorAll('[data-meteo-lien]').forEach((el) => {
+      el.onclick = () => { window.open(el.getAttribute('data-meteo-lien'), '_blank', 'noopener'); };
     });
     const centreBtn = document.getElementById('centre-tout');
     if (centreBtn) centreBtn.onclick = () => { state.centreTout = !state.centreTout; render(); };
