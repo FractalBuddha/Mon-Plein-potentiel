@@ -46,7 +46,6 @@
       ],
       Budgets: [
         ['Catégorie', 'Icône', 'Budget mensuel'],
-        ['Épicerie', '🛒', 320],
         ['Restaurants et livraisons', '🍜', 120],
         ['Transport et essence', '🚲', 110],
         ['Loisirs', '🧗', 120],
@@ -56,12 +55,10 @@
       ],
       Dépenses: [
         ['ID', 'Date', 'Marchand', 'Catégorie', 'Montant', 'Type', 'No facture', 'Détails', 'Fichier source'],
-        ['D-101', dayInCurrentMonth(today, 1), 'Épicerie du quartier', 'Épicerie', 64.20, 'Courant', 'FAC-002', 'Lentilles 3,49 | Tofu ferme 4,29 | Courge musquée 3,80 | Pommes 5,99 | Riz brun 6,49 | Légumes de saison 18,40 | Yogourt 5,49 | Pain 4,25 | Noix 12,00', ''],
+        ['D-101', dayInCurrentMonth(today, 1), 'Pharmacie', 'Santé et pharmacie', 18.40, 'Courant', 'FAC-002', 'Vitamine D 9,99 | Pansements 4,49 | Crème hydratante 3,92', ''],
         ['D-102', dayInCurrentMonth(today, 2), 'Café près du cégep', 'Restaurants et livraisons', 6.75, 'Courant', '', '', ''],
         ['D-103', dayInCurrentMonth(today, 3), 'Station-service', 'Transport et essence', 38.00, 'Courant', '', '', ''],
         ['D-104', dayInCurrentMonth(today, 4), 'Librairie', 'Loisirs', 24.95, 'Courant', '', '', ''],
-        ['D-105', dayInCurrentMonth(today, 5), 'Marché', 'Épicerie', 22.60, 'Courant', '', '', ''],
-        ['D-091', dayInPrevMonth(today, 8), 'Épicerie du quartier', 'Épicerie', 71.30, 'Courant', 'FAC-001', '', ''],
         ['D-092', dayInPrevMonth(today, 14), 'Restaurant végé', 'Restaurants et livraisons', 31.50, 'Courant', '', '', ''],
         ['D-093', dayInPrevMonth(today, 20), 'Quincaillerie', 'Achats divers', 18.40, 'Courant', '', '', ''],
         ['D-106', dayInCurrentMonth(today, 3), 'Ami fictif', '', 40, 'Prêt', '', 'Prêt fictif', ''],

@@ -219,8 +219,12 @@
       const t = d.type.toLowerCase();
       return t === 'prêt' || t === 'pret';
     }
+    // L'épicerie est toujours une dépense commune : elle ne réduit jamais le budget perso.
+    function estEpicerie(d) {
+      return d.categorie.toLowerCase().indexOf('épicerie') !== -1 || d.categorie.toLowerCase().indexOf('epicerie') !== -1;
+    }
     const depensesVariables = allDepenses.filter(function (d) {
-      return d.type.toLowerCase() !== 'fixe' && !estPret(d);
+      return d.type.toLowerCase() !== 'fixe' && !estPret(d) && !estEpicerie(d);
     });
 
     // Prêts : montant positif = prêté, négatif = remboursé. Regroupés par personne (colonne Marchand).

@@ -640,7 +640,6 @@ function initialiserModele() {
       color: '#D9822B',
       headers: ['Catégorie', 'Icône', 'Budget mensuel'],
       rows: [
-        ['Épicerie', '🛒', ''],
         ['Restaurants et livraisons', '🍜', ''],
         ['Transport et essence', '🚲', ''],
         ['Loisirs', '🧗', ''],
