@@ -14,7 +14,7 @@
  */
 
 const EXCLUDED_SHEETS = ['Interface', 'Instructions', 'Résumé du mois', 'Météo direct'];
-const ALLOWED_REGLAGES = ['theme', 'taille_texte', 'afficher_coussin', 'ordre_tuiles', 'theme_soir'];
+const ALLOWED_REGLAGES = ['theme', 'taille_texte', 'afficher_coussin', 'ordre_tuiles', 'theme_soir', 'assistant_defaut', 'lien_gemini', 'lien_claude'];
 const COMMUNS = ['Repas', 'Plan semaine', 'Épicerie', 'Garde-manger', 'Historique repas', 'Sélection repas',
   'Commun fixes', 'Commun dépenses', 'Commun comptes', 'Relation', 'Centre'];
 const ENTETES_AGENDA = ['ID', 'Date', 'Heure', 'Titre', 'Statut', 'Notes', 'Domaine', 'Fin', 'Calendrier'];
@@ -47,7 +47,7 @@ function doGet(e) {
 
     const action = params.action || 'data';
     if (action === 'ping') {
-      return jsonResponse_({ ok: true, status: 'ready', version: '3.0' });
+      return jsonResponse_({ ok: true, status: 'ready', version: '3.1' });
     }
     if (action === 'image') {
       return jsonResponse_(getRandomImage_());
@@ -67,6 +67,9 @@ function doGet(e) {
     }
     if (action === 'evenements') {
       return jsonResponse_({ ok: true, evenements: listerEvenements_(params.cal, params.debut, params.fin) });
+    }
+    if (action === 'evenementsTous') {
+      return jsonResponse_({ ok: true, calendriers: listerTousEvenements_(JSON.parse(params.cals || '[]'), params.debut, params.fin) });
     }
     if (action === 'fichiersEcrans') {
       return jsonResponse_({ ok: true, fichiers: fichiersEcrans_() });
@@ -99,6 +102,10 @@ function doPost(e) {
 
     let result;
     switch (body.action) {
+      case 'mutation':
+        result = executerMutation_(body.type, body.payload || {});
+        SpreadsheetApp.flush();
+        return jsonResponse_({ ok: true, result: result });
       case 'ecrireOnglets':
         result = ecrireOnglets_(body.onglets || {});
         return jsonResponse_({ ok: true, result: result });
@@ -181,10 +188,11 @@ function normaliserCellule_(cell, entete, affiche, tz) {
   return cell;
 }
 
-/** Toutes les lignes d'un onglet, normalisées. */
+/** Toutes les lignes d'un onglet, normalisées. tz : fuseau du classeur (passé une fois par classeur). */
 function lireFeuille_(sh, tz) {
-  // Les dates d'un Sheet sont dans le fuseau de CE Sheet (le Sheet « Commun » peut avoir le sien).
-  try { tz = sh.getParent().getSpreadsheetTimeZone() || tz; } catch (_) { /* garde tz */ }
+  if (!tz) {
+    try { tz = sh.getParent().getSpreadsheetTimeZone() || fuseau_(); } catch (_) { tz = fuseau_(); }
+  }
   const lastRow = sh.getLastRow();
   const lastCol = sh.getLastColumn();
   if (lastRow === 0 || lastCol === 0) return [];
@@ -200,58 +208,103 @@ function lireFeuille_(sh, tz) {
   });
 }
 
-function fuseau_() {
-  return SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone() || 'America/Toronto';
+function fuseau_(ss) {
+  return (ss || SpreadsheetApp.getActiveSpreadsheet()).getSpreadsheetTimeZone() || 'America/Toronto';
 }
 
 /** Le Sheet « Commun » (ID dans Réglages, ligne id_sheet_commun), ou null. */
-function ouvrirCommun_() {
-  const id = String(getReglageValue_('id_sheet_commun') || '').trim();
+function ouvrirCommun_(idConnu) {
+  const id = String(idConnu !== undefined ? idConnu : (getReglageValue_('id_sheet_commun') || '')).trim();
   if (!id) return null;
   return SpreadsheetApp.openById(id);
 }
 
+/** Retourne la bonne feuille (Commun si onglet partagé et présent, sinon Principal). */
+function feuillePour_(nom, creerSiAbsent) {
+  if (EXCLUDED_SHEETS.indexOf(nom) !== -1) throw new Error('Onglet protégé : ' + nom);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (COMMUNS.indexOf(nom) !== -1) {
+    try {
+      const cs = ouvrirCommun_();
+      if (cs) {
+        const shC = cs.getSheetByName(nom);
+        if (shC) return shC;
+      }
+    } catch (_) {}
+  }
+  const sh = ss.getSheetByName(nom);
+  if (sh) return sh;
+  if (creerSiAbsent) return ss.insertSheet(nom);
+  throw new Error('Onglet manquant : ' + nom);
+}
+
 /**
- * Toutes les données : les onglets du Sheet données, puis les onglets communs lus dans le Sheet Commun.
- * Un onglet commun vide reçoit une seule fois la copie de celui des données (même logique que l'artefact).
+ * Toutes les données : lit d'abord Réglages puis le Sheet Commun, afin de ne jamais lire deux fois
+ * les 11 onglets partagés. Un onglet commun vide reçoit une seule fois la copie de celui des données.
  */
 function getData_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const tz = fuseau_();
+  const ssTz = fuseau_(ss);
   const out = {};
-  ss.getSheets().forEach(function (sh) {
-    const name = sh.getName();
-    if (EXCLUDED_SHEETS.indexOf(name) !== -1) return;
-    out[name] = lireFeuille_(sh, tz);
-  });
+
+  const shReg = ss.getSheetByName('Réglages');
+  if (shReg) out['Réglages'] = lireFeuille_(shReg, ssTz);
+  let idCommun = '';
+  if (out['Réglages']) {
+    for (let i = 1; i < out['Réglages'].length; i++) {
+      if (String(out['Réglages'][i][0]).trim() === 'id_sheet_commun') {
+        idCommun = String(out['Réglages'][i][1] || '').trim();
+        break;
+      }
+    }
+  }
 
   const commun = { actif: false, erreur: '' };
+  const lusDansCommun = {};
+  const videsDansCommun = {};
+  let cs = null;
+  let csTz = ssTz;
   try {
-    const cs = ouvrirCommun_();
+    cs = ouvrirCommun_(idCommun);
     if (cs) {
-      const aCopier = [];
+      csTz = fuseau_(cs);
       COMMUNS.forEach(function (n) {
         const sh = cs.getSheetByName(n);
         if (!sh) return;
-        const v = lireFeuille_(sh, tz);
-        if (v.length) out[n] = v;
-        else if (out[n] && out[n].length > 1) aCopier.push(n);
-      });
-      if (aCopier.length) {
-        const lock = LockService.getScriptLock();
-        if (lock.tryLock(20000)) {
-          try {
-            aCopier.forEach(function (n) {
-              const sh = cs.getSheetByName(n);
-              if (sh && sh.getLastRow() === 0) ecrireFeuille_(sh, out[n], tz);
-            });
-          } finally { lock.releaseLock(); }
+        const v = lireFeuille_(sh, csTz);
+        if (v.length) {
+          out[n] = v;
+          lusDansCommun[n] = true;
+        } else {
+          videsDansCommun[n] = true;
         }
-      }
+      });
       commun.actif = true;
     }
   } catch (err) {
     commun.erreur = 'Sheet commun pas joint (' + String(err && err.message ? err.message : err) + ').';
+  }
+
+  const aCopier = [];
+  ss.getSheets().forEach(function (sh) {
+    const name = sh.getName();
+    if (EXCLUDED_SHEETS.indexOf(name) !== -1) return;
+    if (name === 'Réglages' && out['Réglages']) return;
+    if (lusDansCommun[name]) return; // déjà lu dans Commun : évite une double lecture
+    out[name] = lireFeuille_(sh, ssTz);
+    if (videsDansCommun[name] && out[name].length > 1) aCopier.push(name);
+  });
+
+  if (cs && aCopier.length) {
+    const lock = LockService.getScriptLock();
+    if (lock.tryLock(20000)) {
+      try {
+        aCopier.forEach(function (n) {
+          const sh = cs.getSheetByName(n);
+          if (sh && sh.getLastRow() === 0) ecrireFeuille_(sh, out[n], csTz);
+        });
+      } finally { lock.releaseLock(); }
+    }
   }
   return { data: out, commun: commun };
 }
@@ -259,18 +312,19 @@ function getData_() {
 /** Relit quelques onglets (avant d'écrire dans un onglet commun, pour ne pas écraser l'autre). */
 function lireOnglets_(noms) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const tz = fuseau_();
+  const ssTz = fuseau_(ss);
   let cs = null;
-  try { cs = ouvrirCommun_(); } catch (_) { cs = null; }
+  let csTz = ssTz;
+  try { cs = ouvrirCommun_(); if (cs) csTz = fuseau_(cs); } catch (_) { cs = null; }
   const out = {};
   (noms || []).forEach(function (n) {
     n = String(n);
     if (EXCLUDED_SHEETS.indexOf(n) !== -1) return;
     const shC = cs && COMMUNS.indexOf(n) !== -1 ? cs.getSheetByName(n) : null;
-    const v = shC ? lireFeuille_(shC, tz) : [];
+    const v = shC ? lireFeuille_(shC, csTz) : [];
     if (v.length) { out[n] = v; return; }
     const sh = ss.getSheetByName(n);
-    out[n] = sh ? lireFeuille_(sh, tz) : [];
+    out[n] = sh ? lireFeuille_(sh, ssTz) : [];
   });
   return out;
 }
@@ -340,23 +394,132 @@ function ecrireFeuille_(sh, lignes, tz) {
 /** Porte d'écriture de l'app : { nom de l'onglet: lignes }. Les onglets communs vont dans le Sheet Commun. */
 function ecrireOnglets_(onglets) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const tz = fuseau_();
+  const ssTz = fuseau_(ss);
   let cs = null;
+  let csTz = ssTz;
   const out = {};
   Object.keys(onglets).forEach(function (nom) {
     if (EXCLUDED_SHEETS.indexOf(nom) !== -1) throw new Error('Onglet protégé : ' + nom);
     const lignes = onglets[nom];
     if (!Array.isArray(lignes)) throw new Error('Lignes invalides pour ' + nom);
     let sh = null;
+    let tz = ssTz;
     if (COMMUNS.indexOf(nom) !== -1) {
-      if (cs === null) cs = ouvrirCommun_() || false;
-      if (cs) sh = cs.getSheetByName(nom);
+      if (cs === null) {
+        cs = ouvrirCommun_() || false;
+        if (cs) csTz = fuseau_(cs);
+      }
+      if (cs) {
+        sh = cs.getSheetByName(nom);
+        if (sh) tz = csTz;
+      }
     }
     if (!sh) sh = ss.getSheetByName(nom) || ss.insertSheet(nom);
     out[nom] = ecrireFeuille_(sh, lignes, tz);
   });
   SpreadsheetApp.flush();
   return out;
+}
+
+/**
+ * Porte d'écriture rapide (1 seul aller-retour) pour les micro-changements de l'app
+ * (épicerie, intentions, actions, démarches, objectifs, etc.). Respecte le Sheet Commun et les formules.
+ */
+function executerMutation_(type, p) {
+  switch (type) {
+    case 'setBudget': return setBudget_(p.categorie, p.montant);
+    case 'setFixe': return setFixe_(p.id, p.nom, p.montant, p.tauxTaxe);
+    case 'toggleAgenda': return toggleAgenda_(p.id, p.titre, p.statut);
+    case 'promotePensee': return promotePensee_(p.id, p.texte);
+    case 'setReglage': return setReglage_(p.cle, p.valeur);
+    case 'setIntention': return setIntention_(p.id, p.faite);
+    case 'setAction': return setAction_(p.id, p.statut);
+    case 'setDemarche': return setDemarche_(p.id, p.etat, p.relancer);
+    case 'setRepas': return setRepas_(p.id, p.nom, p.ingredients, p.etapes, p.notes);
+    case 'toggleEpicerie': return toggleEpicerie_(p.id, p.coche);
+    case 'setDette': return setDette_(p.id, p.etat);
+    case 'addDette': return addDette_(p.personne, p.sens, p.montant, p.note);
+    case 'setVueGenerale': return setVueGenerale_(p.id, p.montrer);
+    case 'ajouterLigne': return ajouterLigne_(p.onglet, p.entetes, p.valeurs || {});
+    case 'majLigne': return majLigne_(p.onglet, p.id, p.valeurs || {}, p.cle || 'ID');
+    case 'ordonnerLignes': return ordonnerLignes_(p.onglet, p.colonne || 'Ordre', p.ordres || {});
+    default: throw new Error('Mutation non prise en charge : ' + type);
+  }
+}
+
+function ajouterLigne_(onglet, entetes, valeurs) {
+  const sh = feuillePour_(String(onglet || ''), true);
+  if (sh.getLastRow() === 0) {
+    const h0 = (Array.isArray(entetes) && entetes.length) ? entetes : Object.keys(valeurs);
+    if (!h0.length) return { added: false };
+    sh.getRange(1, 1, 1, h0.length).setValues([h0]);
+  }
+  const lastCol = Math.max(1, sh.getLastColumn());
+  const h = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  Object.keys(valeurs).forEach(function (k) {
+    if (h.indexOf(k) === -1) {
+      h.push(k);
+      sh.getRange(1, h.length).setValue(k);
+    }
+  });
+  const row = h.map(function (k) { return valeurs[k] !== undefined ? versCellule_(valeurs[k]) : ''; });
+  sh.appendRow(row);
+  return { added: true, onglet: onglet };
+}
+
+function majLigne_(onglet, id, valeurs, cle) {
+  const sh = feuillePour_(String(onglet || ''), false);
+  const lastRow = sh.getLastRow();
+  const lastCol = sh.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) throw new Error('Ligne introuvable dans ' + onglet);
+  const h = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const cId = h.indexOf(cle || 'ID');
+  if (cId === -1) throw new Error('Colonne ' + (cle || 'ID') + ' introuvable dans ' + onglet);
+  Object.keys(valeurs).forEach(function (k) {
+    if (h.indexOf(k) === -1) {
+      h.push(k);
+      sh.getRange(1, h.length).setValue(k);
+    }
+  });
+  const ids = sh.getRange(2, cId + 1, lastRow - 1, 1).getValues();
+  for (let i = 0; i < ids.length; i++) {
+    if (String(ids[i][0]).trim() === String(id).trim()) {
+      const r = i + 2;
+      Object.keys(valeurs).forEach(function (k) {
+        const c = h.indexOf(k);
+        if (c === -1) return;
+        const cell = sh.getRange(r, c + 1);
+        if (!cell.getFormula()) cell.setValue(versCellule_(valeurs[k]));
+      });
+      return { updated: true, onglet: onglet, id: id };
+    }
+  }
+  throw new Error('Ligne introuvable : ' + id);
+}
+
+function ordonnerLignes_(onglet, colonne, ordres) {
+  const sh = feuillePour_(String(onglet || ''), false);
+  const lastRow = sh.getLastRow();
+  const lastCol = sh.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return { updated: 0 };
+  const h = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const cId = h.indexOf('ID');
+  const cO = h.indexOf(colonne || 'Ordre');
+  if (cId === -1 || cO === -1) return { updated: 0 };
+  const ids = sh.getRange(2, cId + 1, lastRow - 1, 1).getValues();
+  const rngO = sh.getRange(2, cO + 1, lastRow - 1, 1);
+  const valsO = rngO.getValues();
+  const formsO = rngO.getFormulas();
+  let count = 0;
+  for (let i = 0; i < ids.length; i++) {
+    const k = String(ids[i][0]).trim();
+    if (Object.prototype.hasOwnProperty.call(ordres, k) && !formsO[i][0]) {
+      valsO[i][0] = ordres[k];
+      count++;
+    }
+  }
+  if (count) rngO.setValues(valsO);
+  return { updated: count };
 }
 
 /* ============================================================================
@@ -385,6 +548,21 @@ function listerEvenements_(cal, debut, fin) {
     page = r.nextPageToken;
     if (!page) break;
   }
+  return out;
+}
+
+/** Lit plusieurs calendriers en une seule exécution Apps Script (réduit fortement les délais d'actualisation). */
+function listerTousEvenements_(cals, debut, fin) {
+  const out = {};
+  (cals || []).forEach(function (calId) {
+    const id = String(calId || '').trim();
+    if (!id) return;
+    try {
+      out[id] = { ok: true, evs: listerEvenements_(id, debut, fin) };
+    } catch (err) {
+      out[id] = { ok: false, error: String(err && err.message ? err.message : err) };
+    }
+  });
   return out;
 }
 
@@ -792,7 +970,7 @@ function addDette_(personne, sens, montant, note) {
 
 /** Modifie la fiche d'un repas : nom, ingrédients et étapes (une ligne chacun). */
 function setRepas_(id, nom, ingredients, etapes, notes) {
-  const sh = getSheetOrThrow_('Repas');
+  const sh = feuillePour_('Repas', false);
   const data = sh.getDataRange().getValues();
   const headers = data[0].map(String);
   const col = function (n) { return findCol_(headers, [n]); };
@@ -870,7 +1048,7 @@ function importerPhotosRepas() {
 
 /** Coche ou décoche un article de la liste d'épicerie. */
 function toggleEpicerie_(id, coche) {
-  const sh = getSheetOrThrow_('Épicerie');
+  const sh = feuillePour_('Épicerie', false);
   const data = sh.getDataRange().getValues();
   const headers = data[0].map(String);
   const colId = findCol_(headers, ['ID']);
@@ -889,16 +1067,20 @@ function setReglage_(cle, valeur) {
   if (ALLOWED_REGLAGES.indexOf(cle) === -1) {
     throw new Error('Réglage non modifiable depuis l\'app : ' + cle);
   }
+  const valStr = String(valeur === undefined || valeur === null ? '' : valeur).trim();
+  if ((cle === 'lien_gemini' || cle === 'lien_claude') && valStr && !/^https:\/\//i.test(valStr)) {
+    throw new Error('Le lien doit commencer par https://');
+  }
   const sh = getSheetOrThrow_('Réglages');
   const data = sh.getDataRange().getValues();
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][0]).trim() === cle) {
-      sh.getRange(i + 1, 2).setValue(String(valeur));
-      return { cle: cle, valeur: valeur };
+      sh.getRange(i + 1, 2).setValue(valStr);
+      return { cle: cle, valeur: valStr };
     }
   }
-  sh.appendRow([cle, String(valeur), 'Modifié depuis l\'app']);
-  return { cle: cle, valeur: valeur };
+  sh.appendRow([cle, valStr, 'Modifié depuis l\'app']);
+  return { cle: cle, valeur: valStr };
 }
 
 /* ============================================================================
@@ -1114,6 +1296,8 @@ function initialiserModele() {
         ['afficher_coussin', 'non', 'oui ou non (section repliée dans Finances)'],
         ['seuil_jours_coussin', '30', 'Nombre minimal de jours d\'historique avant d\'estimer la durée du coussin'],
         ['lien_claude', 'https://claude.ai/new', 'Lien du bouton Claude (ouvre l\'application Claude)'],
+        ['lien_gemini', 'https://gemini.google.com/app', 'Lien du bouton Gemini (ou lien d\'un Gem dédié)'],
+        ['assistant_defaut', 'claude', 'Assistant ouvert par le micro : claude, gemini ou choix'],
         ['part_moi', '60', 'Part de la contribution au compte conjoint, en %'],
         ['nom_partenaire', '', 'Nom affiché dans Commun et Relation'],
         ['date_paye_connue', '', 'Une date de paye passée (AAAA-MM-JJ), pour repérer les mois à trois payes'],

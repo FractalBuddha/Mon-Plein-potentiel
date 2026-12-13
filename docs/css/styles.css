@@ -90,16 +90,11 @@ html, body {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(244, 247, 245, 0.94);
   backdrop-filter: blur(10px);
   margin: 0 -16px 12px;
   padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--rule);
 }
-
-body[data-theme="lavande"] .topbar { background: rgba(246, 244, 250, 0.94); }
-body[data-theme="sable"] .topbar { background: rgba(250, 246, 240, 0.94); }
-body[data-theme="ocean"] .topbar { background: rgba(243, 247, 250, 0.94); }
 
 .topbar-row {
   display: flex;
@@ -206,30 +201,6 @@ body[data-theme="ocean"] .topbar { background: rgba(243, 247, 250, 0.94); }
   margin-bottom: 14px;
 }
 
-.home-greeting {
-  margin: 0;
-  font-size: 1.45rem;
-  font-weight: 700;
-}
-
-.home-date {
-  margin: 3px 0 0;
-  color: var(--text-muted);
-  font-size: 0.92rem;
-  text-transform: capitalize;
-}
-
-.hero-photo {
-  width: 100%;
-  height: 155px;
-  object-fit: cover;
-  border-radius: var(--radius);
-  display: block;
-  margin-bottom: 14px;
-  box-shadow: var(--shadow);
-  background: var(--surface-soft);
-}
-
 .thought-banner {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -239,19 +210,6 @@ body[data-theme="ocean"] .topbar { background: rgba(243, 247, 250, 0.94); }
   margin-bottom: 16px;
   box-shadow: var(--shadow);
 }
-
-.thought-top {
-  background: linear-gradient(135deg, #FFF3E3 0%, #FBE9EF 100%);
-  border: 1px solid #F1D9C4;
-  border-left: 4px solid var(--accent);
-}
-.thought-top .thought-banner-label { color: #A5603A; }
-.thought-top .thought-banner-text { font-size: 1.05rem; }
-body[data-soir="1"] .thought-top {
-  background: linear-gradient(135deg, #3A2E26 0%, #35283A 100%);
-  border-color: #4E3E35;
-}
-body[data-soir="1"] .thought-top .thought-banner-label { color: #E3A57E; }
 
 .thought-banner-label {
   font-size: 0.78rem;
@@ -811,24 +769,6 @@ body[data-soir="1"] .thought-top .thought-banner-label { color: #E3A57E; }
 
 .soir-card { border: 2px solid var(--primary-soft); }
 
-/* Thème du soir : sombre et calme, appliqué automatiquement à l'heure de la routine */
-body[data-soir="1"] {
-  --bg: #161B1A;
-  --surface: #1F2624;
-  --surface-soft: #242C2A;
-  --border: #2E3836;
-  --text: #DCE3E0;
-  --text-muted: #93A29C;
-  --primary: #7FA896;
-  --primary-soft: #2A3A34;
-  --primary-text: #B9D3C7;
-  --warn: #D9A066;
-  --warn-soft: #2F2A22;
-  --shadow: none;
-}
-body[data-soir="1"] .topbar { background: rgba(22, 27, 26, 0.94); }
-body[data-soir="1"] .chip.active, body[data-soir="1"] .btn-primary { color: #161B1A; }
-
 .repas-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
 .repas-tile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 0 0 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .repas-photo { display: block; aspect-ratio: 4 / 3; background: var(--surface-soft) center / cover no-repeat; }
@@ -1020,24 +960,6 @@ a { color: var(--primary-text); }
   .astre-halo { animation: respire 6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
   @keyframes respire { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.6; } }
 }
-.ciel .ciel-haut { stop-color: var(--bg); }
-.ciel .ciel-bas { stop-color: color-mix(in srgb, var(--primary) 12%, var(--bg)); }
-.ciel.est-jour .ciel-bas { stop-color: color-mix(in srgb, var(--accent) 16%, var(--bg)); }
-.ciel .halo-in { stop-color: var(--accent); stop-opacity: 0.55; }
-.ciel .halo-out { stop-color: var(--accent); stop-opacity: 0; }
-.ciel:not(.est-jour) .halo-in, .ciel:not(.est-jour) .halo-out { stop-color: var(--text); }
-.ciel .etoile { fill: var(--text); }
-.ciel .trajet { fill: none; stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.6; }
-.ciel .trajet-fait { fill: none; stroke: var(--accent); stroke-width: 1.4; opacity: 0.85; }
-.ciel:not(.est-jour) .trajet-fait { stroke: var(--text-muted); }
-.ciel .crete-1 { fill: color-mix(in srgb, var(--primary) 14%, var(--bg)); }
-.ciel .crete-2 { fill: color-mix(in srgb, var(--primary) 9%, var(--bg-deep)); }
-.ciel .crete-3 { fill: var(--bg-deep); }
-.ciel .niveau { fill: none; stroke: color-mix(in srgb, var(--primary) 22%, var(--bg-deep)); stroke-width: 1; }
-.ciel .epinette { fill: var(--bg-deep); stroke: color-mix(in srgb, var(--primary) 18%, var(--bg-deep)); stroke-width: 0.8; stroke-linejoin: round; }
-.ciel .soleil { fill: var(--accent); }
-.ciel .lune { fill: #E9E6D8; }
-.ciel .lune-ombre { fill: color-mix(in srgb, var(--text) 12%, var(--bg)); }
 .ciel svg text { font-variant-numeric: tabular-nums; }
 button, input, select, textarea { font-family: inherit; }
 

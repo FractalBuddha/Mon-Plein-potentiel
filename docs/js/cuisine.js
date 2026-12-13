@@ -278,12 +278,16 @@
     const ICO = ctx.ICO;
     const MAGASINS = [650, 1294, 568, 951]; // Super C, Maxi, Metro, Walmart les plus proches (Nana, Trois-Rivières)
 
+    let cacheRaw = null, cacheDonnees = null;
     function donnees() {
       const raw = S.raw || {};
+      if (cacheRaw === raw && cacheDonnees) return cacheDonnees;
       const gm = lireGardeManger(raw);
       const recettes = lireRecettes(raw);
       const sel = lireSelection(raw).map(function (id) { return recettes.find(function (r) { return r.id === id; }); }).filter(Boolean);
-      return { raw: raw, recettes: recettes, gm: gm, sel: sel, hist: lireHistorique(raw), epicerie: lireEpicerie(raw) };
+      cacheRaw = raw;
+      cacheDonnees = { raw: raw, recettes: recettes, gm: gm, sel: sel, hist: lireHistorique(raw), epicerie: lireEpicerie(raw) };
+      return cacheDonnees;
     }
 
     /* ------------------------------ caches db (prix et spéciaux de Nana) */
@@ -296,7 +300,8 @@
         const s = ctx.Api.dbDoc && ctx.Api.dbDoc('cache/nana-speciaux');
         if (p) { const sn = await p.get(); if (sn && sn.exists) C.prix = sn.data(); }
         if (s) { const sn = await s.get(); if (sn && sn.exists) C.speciaux = sn.data(); }
-        if (!C.speciaux || Date.now() - Number(C.speciaux.maj || 0) > 20 * 3600000) lireSpeciaux(false);
+        // Nana n'est disponible que dans l'artefact Claude : ne pas déclencher d'erreur automatique sur la PWA.
+        if (global.MPP_ARTEFACT && (!C.speciaux || Date.now() - Number(C.speciaux.maj || 0) > 20 * 3600000)) lireSpeciaux(false);
         ctx.render();
       } catch (_) {}
     }
@@ -445,7 +450,7 @@
     async function ecrireListe(articles, mode) {
       const ent = ['ID', 'Article', 'Rayon', 'Magasin', 'Coché', 'Nouveauté', 'Pour', 'Prix'];
       const avant = lireEpicerie(S.raw || {});
-      const garde = mode === 'ajouter' ? avant : avant.filter(function (a) { return false && a; });
+      const garde = mode === 'ajouter' ? avant : [];
       let n = 0; avant.forEach(function (a) { const m = /EP-(\d+)/.exec(a.id); if (m) n = Math.max(n, Number(m[1])); });
       const cles = garde.map(function (a) { return cle(String(a.article).replace(/\([^)]*\)/g, ' ')); });
       const lignesL = [ent].concat(garde.map(function (a) { return [a.id, a.article, a.rayon, a.magasin, a.coche ? 'oui' : 'non', a.nouveaute ? 'oui' : 'non', a.pour, a.prix]; }));
@@ -556,7 +561,7 @@
           const maison = f.tri === 'maison' ? aLaMaison(r, d.gm) : null;
           return '<div class="repas-tile cu-tile' + (choisi ? ' cu-choisi' : '') + '">' +
             '<button type="button" class="cu-tile-ouvrir" data-repas="' + e(r.id) + '">' +
-              (r.photo ? '<span class="repas-photo" style="' + ctx.photoStyle(r.photo) + '"></span>' : '<span class="repas-photo repas-photo-vide">' + ICO('bol', 'ic-lg') + '</span>') +
+              (r.photo ? '<span class="repas-photo" data-photo-id="' + e(r.photo) + '" style="' + ctx.photoStyle(r.photo) + '"></span>' : '<span class="repas-photo repas-photo-vide">' + ICO('bol', 'ic-lg') + '</span>') +
               '<span class="repas-nom">' + e(r.nom) + '</span>' +
               '<span class="cu-meta">' + e(metaLigne(r)) + '</span>' +
               (r.etoiles ? '<span class="cu-meta">' + etoiles(r.etoiles) + '</span>' : '') +
@@ -608,7 +613,7 @@
               const com = autres.reduce(function (s, x) { return s.concat(enCommun(r, x).filter(function (k) { return s.indexOf(k) === -1; })); }, []);
               return '<div class="repas-tile cu-tile">' +
                 '<button type="button" class="cu-tile-ouvrir" data-repas="' + e(r.id) + '">' +
-                  (r.photo ? '<span class="repas-photo" style="' + ctx.photoStyle(r.photo) + '"></span>' : '<span class="repas-photo repas-photo-vide">' + ICO('bol', 'ic-lg') + '</span>') +
+                  (r.photo ? '<span class="repas-photo" data-photo-id="' + e(r.photo) + '" style="' + ctx.photoStyle(r.photo) + '"></span>' : '<span class="repas-photo repas-photo-vide">' + ICO('bol', 'ic-lg') + '</span>') +
                   '<span class="repas-nom">' + e(r.nom) + '</span>' +
                   '<span class="cu-meta">' + e(metaLigne(r)) + '</span>' +
                   (r.etoiles ? '<span class="cu-meta">' + etoiles(r.etoiles) + '</span>' : '') +
@@ -652,7 +657,9 @@
             }).join('') + '</div>';
         }).join('') +
         '<div class="modal-actions cu-actions">' +
-          '<button type="button" class="btn-secondary" data-cu-action="prix">' + ICO('balance') + ' Comparer les prix</button>' +
+          (global.MPP_ARTEFACT
+            ? '<button type="button" class="btn-secondary" data-cu-action="prix">' + ICO('balance') + ' Comparer les prix</button>'
+            : '<button type="button" class="btn-secondary" data-cu-action="prix-assistant">' + ICO('balance') + ' Comparer les prix (assistant)</button>') +
           (ep.some(function (a) { return a.coche; }) ? '<button type="button" class="btn-ghost" data-cu-action="ranger">Ranger les cochés au garde-manger</button>' : '') +
         '</div>'
         : '<div class="card">' + ctx.vide('La liste est vide. Choisis des recettes, puis « Faire la liste d\'épicerie ».') + '</div>') +
@@ -770,7 +777,7 @@
           '<div class="header-icons">' + ctx.talkIcon() + '</div>' +
         '</div></header>' +
         ctx.renderDemoBanner() +
-        (r.photo ? '<div class="fiche-photo" style="' + ctx.photoStyle(r.photo, true) + '"></div>' : '') +
+        (r.photo ? '<div class="fiche-photo" data-photo-id="' + e(r.photo) + '" style="' + ctx.photoStyle(r.photo, true) + '"></div>' : '') +
         (r.version === 'modifiee'
           ? '<div class="cu-version cu-version-modif">' + ICO('crayon') + '<span><strong>Ma version</strong>, modifiée le ' + e(dateCourte(r.modifieLe)) + '</span>' +
               (r.original ? '<button type="button" class="lien-btn" data-cu-action="original">' + (C.voirOriginal ? 'Voir ma version' : 'Voir l\'original') + '</button>' : '') + '</div>'
@@ -1135,23 +1142,34 @@
     }
 
     /* ------------------------------------------------------------- mode cuisine */
-    const MC = { r: null, etape: 0, coches: {}, minuteurs: [], verrou: null, tic: null };
+    const MC = { r: null, etape: 0, coches: {}, minuteurs: [], verrou: null, tic: null, onVis: null };
     function minutesDans(texte) {
       const m = /(\d+)\s*(?:à\s*(\d+)\s*)?min/i.exec(texte || '');
       return m ? Number(m[2] || m[1]) : 0;
+    }
+    async function acquerirVerrou() {
+      try { if (navigator.wakeLock && !document.hidden) MC.verrou = await navigator.wakeLock.request('screen'); }
+      catch (_) { MC.verrou = null; }
     }
     async function ouvrirCuisine(id) {
       const d = donnees();
       const r = d.recettes.find(function (x) { return x.id === id; });
       if (!r) return;
       MC.r = r; MC.etape = 0; MC.coches = {};
-      try { if (navigator.wakeLock) MC.verrou = await navigator.wakeLock.request('screen'); } catch (_) { MC.verrou = null; }
+      await acquerirVerrou();
+      if (!MC.onVis) {
+        MC.onVis = function () {
+          if (!document.hidden && document.body.classList.contains('cu-mode-cuisine')) acquerirVerrou();
+        };
+        document.addEventListener('visibilitychange', MC.onVis);
+      }
       document.body.classList.add('cu-mode-cuisine');
       dessinerCuisine();
       clearInterval(MC.tic);
       MC.tic = setInterval(majMinuteurs, 1000);
     }
     function fermerCuisine() {
+      if (MC.onVis) { document.removeEventListener('visibilitychange', MC.onVis); MC.onVis = null; }
       try { if (MC.verrou) MC.verrou.release(); } catch (_) {}
       MC.verrou = null;
       clearInterval(MC.tic);
@@ -1295,6 +1313,12 @@
           else if (a === 'faire-liste') ouvrirFaireListe();
           else if (a === 'au-plan') mettreAuPlan();
           else if (a === 'prix') comparerPrix(d.epicerie.filter(function (x) { return !x.coche; }), d.sel.reduce(function (s, r) { return s + (r.portions || 4); }, 0));
+          else if (a === 'prix-assistant') {
+            const articles = d.epicerie.filter(function (x) { return !x.coche; }).map(function (x) { return x.article; });
+            if (!articles.length) { ctx.showToast('La liste est vide.'); return; }
+            const demande = 'Compare les prix et spéciaux de la semaine pour ma liste d\'épicerie : ' + articles.join(', ') + '.';
+            if (ctx.ouvrirAssistant) ctx.ouvrirAssistant(null, demande);
+          }
           else if (a === 'magasin') mettreMagasin();
           else if (a === 'ranger') rangerCoches();
           else if (a === 'ajout-gm') { const v = (document.getElementById('cu-gm') || {}).value; if (v && v.trim()) ajouterGarde(v.trim()); }
@@ -1305,5 +1329,7 @@
     return { rendre: rendre, rendreFiche: rendreFiche, lier: lier, ouvrirModif: ouvrirModif, fermerCuisine: fermerCuisine };
   }
 
-  global.Cuisine = { creer: creer, _test: { decouper: decouper, cle: cle, rayonDe: rayonDe, estBase: estBase, lireRecettes: lireRecettes, fusionner: fusionner, suggerer: suggerer, distincts: distincts } };
-})(window);
+  const api = { creer: creer, _test: { decouper: decouper, cle: cle, rayonDe: rayonDe, estBase: estBase, lireRecettes: lireRecettes, fusionner: fusionner, suggerer: suggerer, distincts: distincts } };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else global.Cuisine = api;
+})(typeof window !== 'undefined' ? window : globalThis);

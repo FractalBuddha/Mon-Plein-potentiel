@@ -14,15 +14,21 @@
   const KEY_DEMO = 'mpp_demo_v2';
   const KEY_IMG = 'mpp_img_v1';
   const KEY_METEO = 'mpp_meteo_v1';
+  const KEY_QUEUE = 'mpp_queue_v1';
   const KEY_DB = 'mpp_db_';
   const CACHE_PHOTOS = 'mpp-photos-v1';
 
   const COMMUNS = ['Repas', 'Plan semaine', 'Épicerie', 'Garde-manger', 'Historique repas', 'Sélection repas',
     'Commun fixes', 'Commun dépenses', 'Commun comptes', 'Relation', 'Centre'];
+  const MUTATIONS_ATOMIQUES = ['toggleEpicerie', 'setIntention', 'setAction', 'setDemarche', 'setBudget', 'setFixe',
+    'toggleAgenda', 'setDette', 'addDette', 'setVueGenerale', 'setReglage', 'setRepas', 'ajouterLigne', 'majLigne', 'ordonnerLignes'];
   function estCommun(nom) { return COMMUNS.indexOf(nom) !== -1; }
 
-  const base = { data: null, pret: false, erreur: '', maj: 0, enCours: null, abonnes: [], premier: false };
+  const base = { data: null, pret: false, erreur: '', maj: 0, enCours: null, abonnes: [] };
   const commun = { actif: false, erreur: '', maj: 0 };
+  let mutationNonSupportee = false;
+  let evenementsTousNonSupporte = false;
+  let vidageEnCours = null;
 
   function lire(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
   function ecrire(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
@@ -156,9 +162,15 @@
     if (base.enCours) return base.enCours;
     base.enCours = (async function () {
       try {
+        if (lireFile().length) await viderFile(cfg);
         const json = await appelGet({ action: 'data' }, cfg);
         retenir(json);
-        if (!base.premier) { base.premier = true; setTimeout(avertir, 0); }
+        // S'il reste des changements locaux non envoyés, on les réapplique par-dessus les données reçues.
+        const restants = lireFile();
+        if (restants.length) {
+          restants.forEach(function (item) { try { applyLocalMutation(base.data, item.action, item.payload); } catch (_) {} });
+          setCachedData(base.data);
+        }
         return base.data;
       } catch (e) {
         base.erreur = (e && e.message) || 'Connexion impossible.';
@@ -299,6 +311,29 @@
     const json = await appelGet({ action: 'evenements', cal: calendrier, debut: debut, fin: fin });
     return json.evenements || [];
   }
+  async function listerTousEvenements(cals, debut, fin) {
+    const ids = (cals || []).slice();
+    if (!ids.length) return {};
+    if (!evenementsTousNonSupporte) {
+      try {
+        const json = await appelGet({ action: 'evenementsTous', cals: JSON.stringify(ids), debut: debut, fin: fin });
+        if (json && json.calendriers) return json.calendriers;
+      } catch (err) {
+        if (/inconnue|non autoris/i.test(String((err && err.message) || ''))) evenementsTousNonSupporte = true;
+        else throw err;
+      }
+    }
+    // Repli compatible avec l'ancienne version de Code.gs (un appel par calendrier)
+    const lus = await Promise.all(ids.map(function (calId) {
+      return listerEvenements(calId, debut, fin).then(
+        function (evs) { return { ok: true, evs: evs || [] }; },
+        function (err) { return { ok: false, error: (err && err.message) || 'erreur', err: err }; }
+      );
+    }));
+    const out = {};
+    ids.forEach(function (calId, i) { out[calId] = lus[i]; });
+    return out;
+  }
   async function creerEvenement(e) { return appelPost({ action: 'creerEvenement', evenement: e }); }
   async function modifierEvenement(e) { return appelPost({ action: 'modifierEvenement', evenement: e }); }
 
@@ -374,47 +409,154 @@
     };
   }
 
-  /* ---- Écritures ---- */
-  async function lireOnglets(noms) {
-    const json = await appelGet({ action: 'onglets', noms: JSON.stringify(noms) });
+  /* ---- File d'attente hors-ligne & écritures ---- */
+  function lireFile() {
+    try { const raw = lire(KEY_QUEUE); const q = raw ? JSON.parse(raw) : []; return Array.isArray(q) ? q : []; }
+    catch (_) { return []; }
+  }
+  function sauverFile(q) {
+    if (!q || !q.length) retirer(KEY_QUEUE);
+    else ecrire(KEY_QUEUE, JSON.stringify(q.slice(-50)));
+  }
+  function estErreurReseau(err) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+    const msg = String((err && err.message) || '');
+    return /pas de connexion|vérifie ton réseau|failed to fetch|networkerror/i.test(msg);
+  }
+  async function lireOnglets(noms, cfg) {
+    const json = await appelGet({ action: 'onglets', noms: JSON.stringify(noms) }, cfg);
     return json.onglets || {};
   }
 
-  async function mutate(action, payload) {
-    if (!isLive()) {
-      const data = getDemoData();
-      applyLocalMutation(data, action, payload);
-      saveDemoData(data);
-      return data;
+  /** Envoie une mutation au script : porte atomique rapide si supportée, sinon repli sur ecrireOnglets. */
+  async function envoyerMutation(action, payload, avant, dataLocale, cfg) {
+    if (!mutationNonSupportee && MUTATIONS_ATOMIQUES.indexOf(action) !== -1) {
+      try {
+        await appelPost({ action: 'mutation', type: action, payload: payload }, cfg);
+        return dataLocale;
+      } catch (err) {
+        if (/non autoris|non prise en charge|inconnue/i.test(String((err && err.message) || ''))) {
+          mutationNonSupportee = true;
+        } else {
+          throw err;
+        }
+      }
     }
-    if (!base.data) {
-      try { await fetchLiveData(); } catch (_) {}
-      if (!base.data) throw new Error('Données encore en chargement, réessaie dans un instant.');
-    }
-    const avant = base.data;
-    let data = JSON.parse(JSON.stringify(avant));
-    applyLocalMutation(data, action, payload);
+    let data = dataLocale;
     let changes = Object.keys(data).filter(function (k) { return JSON.stringify(data[k]) !== JSON.stringify(avant[k]); });
     if (!changes.length) return data;
     const partages = changes.filter(estCommun);
     if (partages.length) {
-      // On relit d'abord ces onglets, pour ne pas écraser ce que Gabriel vient d'y mettre.
+      // On relit d'abord ces onglets pour ne pas écraser ce que le partenaire vient d'y mettre.
       let frais;
-      try { frais = await lireOnglets(partages); }
+      try { frais = await lireOnglets(partages, cfg); }
       catch (e) { throw new Error('Le Google Sheet commun ne répond pas. Réessaie dans un instant.'); }
       const base2 = JSON.parse(JSON.stringify(avant));
       partages.forEach(function (n) { if (frais[n] && frais[n].length) base2[n] = frais[n]; });
       data = JSON.parse(JSON.stringify(base2));
       applyLocalMutation(data, action, payload);
-      changes = Object.keys(data).filter(function (k) { return JSON.stringify(data[k]) !== JSON.stringify(avant[k]); });
+      changes = Object.keys(data).filter(function (k) { return JSON.stringify(data[k]) !== JSON.stringify(base2[k]); });
+      if (!changes.length) return data;
     }
     const envoi = {};
     changes.forEach(function (n) { envoi[n] = data[n]; });
-    await appelPost({ action: 'ecrireOnglets', onglets: envoi });
-    base.data = data;
-    base.maj = Date.now();
-    setCachedData(data);
+    await appelPost({ action: 'ecrireOnglets', onglets: envoi }, cfg);
     return data;
+  }
+
+  async function viderFile(cfg) {
+    if (!isLive(cfg) || vidageEnCours) return vidageEnCours || 0;
+    const q = lireFile();
+    if (!q.length) return 0;
+    vidageEnCours = (async function () {
+      let envoyes = 0;
+      const reste = [];
+      let baseCourante = base.data || ((getCachedData() || {}).data) || {};
+      for (let i = 0; i < q.length; i++) {
+        const item = q[i];
+        try {
+          const copie = JSON.parse(JSON.stringify(baseCourante));
+          applyLocalMutation(copie, item.action, item.payload);
+          baseCourante = await envoyerMutation(item.action, item.payload, baseCourante, copie, cfg);
+          envoyes++;
+        } catch (err) {
+          if (estErreurReseau(err)) {
+            reste.push.apply(reste, q.slice(i));
+            break;
+          }
+          // Erreur métier définitive (ex. ligne supprimée) : on n'empêche pas la suite de passer.
+        }
+      }
+      sauverFile(reste);
+      if (envoyes) {
+        base.data = baseCourante;
+        base.maj = Date.now();
+        setCachedData(baseCourante);
+      }
+      vidageEnCours = null;
+      if (envoyes) avertir();
+      return envoyes;
+    })();
+    return vidageEnCours;
+  }
+
+  try {
+    global.addEventListener('online', function () {
+      if (isLive() && lireFile().length) viderFile().catch(function () {});
+    });
+  } catch (_) {}
+
+  function enAttente() { return lireFile().length; }
+
+  async function mutate(action, payload, opts) {
+    if (!isLive()) {
+      const data = getDemoData();
+      applyLocalMutation(data, action, payload);
+      saveDemoData(data);
+      if (opts && typeof opts.onLocal === 'function') opts.onLocal(data);
+      return data;
+    }
+    if (!base.data) {
+      const cached = getCachedData();
+      if (cached && cached.data) base.data = cached.data;
+      else {
+        try { await fetchLiveData(); } catch (_) {}
+        if (!base.data) throw new Error('Données encore en chargement, réessaie dans un instant.');
+      }
+    }
+    const avant = base.data;
+    const dataLocale = JSON.parse(JSON.stringify(avant));
+    applyLocalMutation(dataLocale, action, payload);
+    const changes = Object.keys(dataLocale).filter(function (k) { return JSON.stringify(dataLocale[k]) !== JSON.stringify(avant[k]); });
+    if (!changes.length) return dataLocale;
+
+    // UI optimiste : on applique localement tout de suite pour une réponse instantanée sur téléphone.
+    base.data = dataLocale;
+    setCachedData(dataLocale);
+    if (opts && typeof opts.onLocal === 'function') opts.onLocal(dataLocale);
+
+    try {
+      // Si des changements attendaient hors-ligne, on les passe d'abord dans l'ordre.
+      if (lireFile().length) await viderFile();
+      const finalData = await envoyerMutation(action, payload, avant, dataLocale);
+      base.data = finalData;
+      base.maj = Date.now();
+      setCachedData(finalData);
+      return finalData;
+    } catch (err) {
+      if (estErreurReseau(err)) {
+        const q = lireFile();
+        q.push({ action: action, payload: payload, ts: Date.now() });
+        sauverFile(q);
+        if (opts && typeof opts.onQueued === 'function') opts.onQueued(q.length);
+        return dataLocale;
+      }
+      // Revenir en arrière si le serveur a refusé la modification.
+      base.data = avant;
+      setCachedData(avant);
+      if (opts && typeof opts.onRollback === 'function') opts.onRollback(avant);
+      throw err;
+    }
   }
 
   async function importerDepart() { throw new Error('Tes données sont déjà dans ton Google Sheet.'); }
@@ -594,6 +736,9 @@
     dbDoc: dbDoc,
     dictee: dictee,
     listerEvenements: listerEvenements,
+    listerTousEvenements: listerTousEvenements,
+    enAttente: enAttente,
+    viderFile: viderFile,
     docsFinance: async function (archiver, ids) { const j = await appelPost({ action: 'docsFinance', archiver: !!archiver, ids: ids || [] }); return j.result || {}; },
     creerEvenement: creerEvenement,
     modifierEvenement: modifierEvenement

@@ -33,8 +33,11 @@
     if (astre === 'lune') alt += RAD * 0.017 / Math.tan(alt + RAD * 10.26 / (alt + RAD * 5.1)) - RAD * 0.95 * Math.cos(alt); // réfraction et parallaxe
     return { alt: alt / RAD, az: p.az / RAD };
   }
-  /** Lever et coucher du jour (balayage minute par minute, simple et sûr). */
+  /** Lever et coucher du jour (balayage par pas de 5 min, mis en cache par date et position). */
+  const cacheSoleil = {};
   function soleil(jour, lat, lon) {
+    const cle = jour.getFullYear() + '-' + (jour.getMonth() + 1) + '-' + jour.getDate() + '|' + Number(lat).toFixed(2) + '|' + Number(lon).toFixed(2);
+    if (cacheSoleil[cle]) return cacheSoleil[cle];
     const debut = new Date(jour.getFullYear(), jour.getMonth(), jour.getDate());
     let lever = null, coucher = null, max = -90, prec = position(debut, lat, lon).alt;
     for (let m = 5; m <= 1440; m += 5) {
@@ -45,7 +48,11 @@
       max = Math.max(max, a);
       prec = a;
     }
-    return { lever: lever || debut, coucher: coucher || debut, hauteurMidi: max };
+    const res = { lever: lever || debut, coucher: coucher || debut, hauteurMidi: max };
+    const ks = Object.keys(cacheSoleil);
+    if (ks.length > 8) delete cacheSoleil[ks[0]];
+    cacheSoleil[cle] = res;
+    return res;
   }
   function lune(now) {
     const mois = 29.530588853;

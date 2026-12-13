@@ -13,7 +13,6 @@
   const state = {
     raw: null,
     dash: null,
-    imageUrl: null,
     syncing: false,
     syncError: '',
     section: 'aujourdhui', // aujourdhui | agenda | finances | demarches | moi | parametres
@@ -327,13 +326,11 @@
   /* ========================================================================
    * CHARGEMENT INITIAL & SYNCHRO
    * ====================================================================== */
+  let premiereSync = true;
   async function refreshData(silent) {
     const cfg = Api.loadConfig();
     if (!Api.isLive(cfg)) {
       setData(Api.getDemoData());
-      const img = await Api.fetchImage();
-      state.imageUrl = img.dataUrl;
-      render();
       return;
     }
 
@@ -350,12 +347,11 @@
       const fresh = await Api.fetchLiveData(cfg);
       state.syncing = false;
       setData(fresh);
-      Api.fetchImage().then((img) => {
-        if (img && img.dataUrl) {
-          state.imageUrl = img.dataUrl;
-          render();
-        }
-      });
+      if (premiereSync && Api.etatBase().pret) {
+        premiereSync = false;
+        setTimeout(() => syncAgenda(true), 300);
+        setTimeout(() => syncEcrans(false), 2500);
+      }
     } catch (err) {
       state.syncing = false;
       state.syncError = err.message || 'Hors-ligne';
@@ -397,17 +393,77 @@
     ).join('');
   }
 
-  /** Petite icône discrète qui ouvre le projet Claude (« Parler à Claude »). */
+  /* ---- Assistants (Claude & Gemini) ---- */
+  function assistantDefaut() {
+    const reg = (state.dash && state.dash.reglages) || {};
+    const v = String(reg.assistant_defaut || 'claude').trim().toLowerCase();
+    return v === 'gemini' || v === 'choix' ? v : 'claude';
+  }
+  function lienAssistant(qui) {
+    const reg = (state.dash && state.dash.reglages) || {};
+    if (qui === 'gemini') {
+      const g = String(reg.lien_gemini || '').trim();
+      return /^https:\/\//i.test(g) ? g : 'https://gemini.google.com/app';
+    }
+    const c = String(reg.lien_claude || '').trim();
+    return /^https:\/\//i.test(c) && c.indexOf('/projects') === -1 ? c : 'https://claude.ai/new';
+  }
+  function texteBilanDuSoir() {
+    const d = state.dash;
+    const today = F.isoOf(d.now);
+    const parts = ['Bilan du soir (' + today + ').'];
+    if (d.intentions.length) {
+      parts.push('Intentions du jour : ' + d.intentions.map((i) => i.texte + ' (' + (i.faite || 'non cochée') + ')').join(' ; ') + '.');
+    }
+    if (d.actionsFaites && d.actionsFaites.length) {
+      parts.push('Actions marquées faites : ' + d.actionsFaites.slice(0, 5).map((a) => a.texte).join(', ') + '.');
+    }
+    parts.push('Je te raconte ma journée :');
+    return parts.join('\n');
+  }
+  async function lancerAssistant(qui, texteACopier) {
+    const nom = qui === 'gemini' ? 'Gemini' : 'Claude';
+    if (texteACopier) {
+      try {
+        await navigator.clipboard.writeText(texteACopier);
+        showToast('✓ Copié pour ' + nom);
+      } catch (_) {
+        showToast('Ouverture de ' + nom + '…');
+      }
+    }
+    window.open(lienAssistant(qui), '_blank', 'noopener');
+  }
+  function ouvrirAssistant(qui, texteACopier) {
+    const cible = qui || assistantDefaut();
+    if (cible !== 'choix') { lancerAssistant(cible, texteACopier); return; }
+    openModal(
+      '<h3 style="margin:0 0 8px;">Parler à mon assistant</h3>' +
+      '<p class="sub-note" style="margin:0 0 12px;">' +
+        (texteACopier ? 'Le contexte sera copié automatiquement dans le presse-papiers.' : 'Les deux accèdent au même Google Sheet « Mon plein potentiel ».') +
+      '</p>' +
+      '<div class="modal-actions" style="flex-wrap:wrap;">' +
+        '<button type="button" class="btn-primary" id="as-claude">Claude</button>' +
+        '<button type="button" class="btn-primary" id="as-gemini">Gemini</button>' +
+        '<button type="button" class="btn-ghost" id="mod-close">Annuler</button>' +
+      '</div>'
+    );
+    document.getElementById('mod-close').onclick = closeModal;
+    document.getElementById('as-claude').onclick = () => { closeModal(); lancerAssistant('claude', texteACopier); };
+    document.getElementById('as-gemini').onclick = () => { closeModal(); lancerAssistant('gemini', texteACopier); };
+  }
+
+  /** Petite icône discrète qui ouvre l'assistant choisi (Claude, Gemini ou sélecteur). */
   function talkIcon() {
-    const reg = state.dash.reglages || {};
-    // Ouvre simplement l'application Claude (sur le téléphone, le lien ouvre l'app installée).
-    const lien = reg.lien_claude && reg.lien_claude.indexOf('/projects') === -1 ? reg.lien_claude : 'https://claude.ai/new';
-    const href = lien;
-    return '<a class="btn-icon btn-talk-icon" href="' + esc(href) + '" target="_blank" rel="noopener" ' +
-      'aria-label="Parler à Claude" title="Parler à Claude">' +
-      '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
-        '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>' +
-      '</svg></a>';
+    const def = assistantDefaut();
+    const svg = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+      '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>';
+    if (def === 'choix') {
+      return '<button type="button" class="btn-icon btn-talk-icon" data-action="ouvrir-assistant" ' +
+        'aria-label="Parler à Claude ou Gemini" title="Parler à Claude ou Gemini">' + svg + '</button>';
+    }
+    const label = def === 'gemini' ? 'Parler à Gemini' : 'Parler à Claude';
+    return '<a class="btn-icon btn-talk-icon" href="' + esc(lienAssistant(def)) + '" target="_blank" rel="noopener" ' +
+      'aria-label="' + label + '" title="' + label + '">' + svg + '</a>';
   }
 
   function pageHeader(title, right) {
@@ -494,12 +550,14 @@
         ciel = '<div class="ciel' + (maintenant >= sj.lever && maintenant <= sj.coucher ? ' est-jour' : '') + '" id="ciel-vivant">' + window.CIEL.dessiner(maintenant, lat, lon, larg, meteoCiel) + '</div>' +
           cielInfo(maintenant, lat, lon);
         if (!window.__cielTic) window.__cielTic = setInterval(() => {
+          if (document.hidden) return;
           const z = document.getElementById('ciel-vivant');
           if (!z || !state.cielParams) return;
           const p = state.cielParams;
           try {
-            z.innerHTML = window.CIEL.dessiner(new Date(), p.lat, p.lon, Math.min(540, document.documentElement.clientWidth || 400), p.meteo);
-            const inf = document.getElementById('ciel-info'); if (inf) inf.outerHTML = cielInfo(new Date(), p.lat, p.lon);
+            const mtn = new Date();
+            z.innerHTML = window.CIEL.dessiner(mtn, p.lat, p.lon, Math.min(540, document.documentElement.clientWidth || 400), p.meteo);
+            const inf = document.getElementById('ciel-info'); if (inf) inf.outerHTML = cielInfo(mtn, p.lat, p.lon);
           } catch (_) {}
         }, 120000);
       }
@@ -601,43 +659,34 @@
         '</div>'
       : '';
 
-    const rappels = [];
-    if (vie.commun.rappelCarte) rappels.push(vie.commun.rappelCarte);
-    const saillants = (d.agendaAujourdhui.length || rappels.length)
-      ? '<h3 class="section-title">Points saillants</h3>' +
-        '<div class="card">' +
-          d.agendaAujourdhui.map((a) =>
-            '<div class="list-item">' +
-              '<div class="item-left">' +
-                '<span class="item-time">' + esc(formatHeure(a.heure) || '·') + '</span>' +
-                '<div class="item-text"><div class="item-title">' + esc(a.titre) + '</div>' +
-                  (a.notes ? '<div class="item-meta">' + esc(a.notes) + '</div>' : '') +
-                '</div>' +
-              '</div>' +
-            '</div>'
-          ).join('') +
-          rappels.map((r) => '<div class="list-item"><div class="item-left"><span class="item-time">·</span><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(r) + '</div></div></div></div>').join('') +
-        '</div>'
+    const rappelCarteHtml = vie.commun.rappelCarte
+      ? '<div class="card alert-card">' + ICO('carte') + ' ' + esc(vie.commun.rappelCarte) + '</div>'
+      : '';
+
+    const nbAttente = Api.enAttente ? Api.enAttente() : 0;
+    const attenteHtml = nbAttente
+      ? '<div class="demo-pill"><span>' + nbAttente + ' changement' + (nbAttente > 1 ? 's' : '') + ' en attente de réseau</span>' +
+          '<button type="button" data-action="actualiser">Synchroniser</button></div>'
       : '';
 
     const demain = vie.meteo.demain;
     const preparer = vie.moment.preparerDemain && demain && (demain.lever || demain.coucher)
       ? '<h3 class="section-title">Préparer demain, ' + esc(nomJour(demain.date)) + '</h3>' +
         '<div class="card">' +
-
-
-          ((demain.lever || demain.coucher)
-            ? '<p style="margin:0;">Coucher conseillé ce soir : <strong>' + esc(formatHeure(demain.coucher)) + '</strong>. Lever : <strong>' + esc(formatHeure(demain.lever)) + '</strong>.</p>'
-            : '') +
+          '<p style="margin:0;">Coucher conseillé ce soir : <strong>' + esc(formatHeure(demain.coucher)) + '</strong>. Lever : <strong>' + esc(formatHeure(demain.lever)) + '</strong>.</p>' +
         '</div>'
       : '';
 
+    const defAs = assistantDefaut();
     const soir = vie.moment.estSoir
       ? '<section class="card soir-card">' +
           '<p class="card-label">Fin de journée</p>' +
           '<p style="margin:0 0 8px;">C\'est l\'heure du bilan du soir, en version légère : cinq à dix minutes avec Sélian.</p>' +
-          '<a class="btn-primary btn-small bilan-btn" href="' + esc((state.dash.reglages || {}).lien_claude && (state.dash.reglages || {}).lien_claude.indexOf('/projects') === -1 ? state.dash.reglages.lien_claude : 'https://claude.ai/new') + '" target="_blank" rel="noopener">Ouvrir Claude</a>' +
-          '<p class="sub-note" style="margin:6px 0 8px;">Commence par : <strong>Bilan du soir</strong></p>' +
+          '<div class="next-action-row" style="margin-bottom:6px;">' +
+            '<button type="button" class="' + (defAs === 'gemini' ? 'btn-secondary' : 'btn-primary') + ' btn-small" data-bilan-assistant="claude">Bilan · Claude</button>' +
+            '<button type="button" class="' + (defAs === 'gemini' ? 'btn-primary' : 'btn-secondary') + ' btn-small" data-bilan-assistant="gemini">Bilan · Gemini</button>' +
+          '</div>' +
+          '<p class="sub-note" style="margin:0 0 8px;">Copie le résumé du jour dans le presse-papiers avant d\'ouvrir l\'assistant.</p>' +
           (d.intentions.length
             ? '<p class="sub-note" style="margin:0 0 8px;">Intentions du jour : ' + d.intentions.map((i) => esc(i.texte) + ' (' + (i.faite ? esc(i.faite) : 'pas cochée') + ')').join(', ') + '.</p>'
             : '') +
@@ -659,7 +708,7 @@
         '</div>'
       : '';
 
-    return head + ciel + renderDemoBanner() + meteo + penseeHtml + action + soir + intentions + preparer + chiffre;
+    return head + ciel + renderDemoBanner() + attenteHtml + rappelCarteHtml + meteo + penseeHtml + action + soir + intentions + preparer + chiffre;
   }
 
   // Bouton Actualiser, coloré selon la synchronisation : jaune pendant qu'elle roule,
@@ -801,7 +850,7 @@
         : '') +
       renderPayes() +
       (d.doublons.length > 0
-        ? '<div class="card alert-card">' + ICO('attention') + ' Doublon possible détecté (' + esc(d.doublons[0].a) + ' / ' + esc(d.doublons[0].b) + ' · ' + esc(F.formatMoney(d.doublons[0].montant, true)) + '). Tu peux demander à Claude de vérifier.</div>'
+        ? '<div class="card alert-card">' + ICO('attention') + ' Doublon possible détecté (' + esc(d.doublons[0].a) + ' / ' + esc(d.doublons[0].b) + ' · ' + esc(F.formatMoney(d.doublons[0].montant, true)) + '). Tu peux demander à Claude ou Gemini de vérifier.</div>'
         : '') +
 
       '<div class="card">' +
@@ -960,7 +1009,7 @@
         ? '<h3 class="section-title">Réglées</h3><div class="card">' + dt.payees.map(renderDetteRow).join('') + '</div>'
         : '') +
       '<button type="button" class="btn-primary" id="add-dette-btn" style="width:100%;margin-top:6px;">+ Ajouter une dette</button>' +
-      '<p class="sub-note">Tu peux aussi le dire à Claude (« Marc me doit 40 $ pour le souper »).</p>'
+      '<p class="sub-note">Tu peux aussi le dire à Claude ou Gemini (« Marc me doit 40 $ pour le souper »).</p>'
     );
   }
 
@@ -1031,7 +1080,7 @@
             '<div class="item-text">' +
               '<div class="item-title">' + esc(r.nom) + '</div>' +
               '<div class="item-meta">' + esc(r.frequence) + (r.jourDepot ? ' · jour ' + esc(r.jourDepot) : '') +
-                (r.frequence.toLowerCase() !== 'mensuel' ? ' (non compté chaque mois)' : '') +
+                (F.facteurMensuel(r.frequence) === 0 ? ' (non compté chaque mois)' : '') +
               '</div>' +
             '</div>' +
             '<div class="item-amount">' + esc(F.formatMoney(r.montant, true)) + '</div>' +
@@ -1373,25 +1422,25 @@
     docs.forEach((d) => { (parDossier[d.dossier] = parDossier[d.dossier] || []).push(d); });
     const demande = 'Actualise mes finances : lis les nouveaux documents des dossiers Factures, Paies et Relevés bancaires (pas le sous-dossier Archive) et inscris-les dans mon Google Sheet Mon plein potentiel. Documents : ' +
       docs.map((d) => d.dossier + ' / ' + d.nom).join(' ; ') + '.';
-    const reg = state.dash.reglages || {};
-    const lien = reg.lien_claude && reg.lien_claude.indexOf('/projects') === -1 ? reg.lien_claude : 'https://claude.ai/new';
+    const defAs = assistantDefaut();
     openModal('<h3 style="margin:0 0 10px;">Nouveaux documents</h3>' +
       (docs.length
         ? Object.keys(parDossier).map((k) => '<p class="card-label" style="margin:8px 0 2px;">' + esc(k) + '</p>' +
             parDossier[k].map((d) => '<p style="margin:0;">' + esc(d.nom) + (d.date ? ' <span class="muted">· ' + esc(formatDateShort(d.date)) + '</span>' : '') + '</p>').join('')).join('') +
-          '<p class="sub-note" style="margin:12px 0 6px;">1. Je copie la demande et j\'ouvre Claude : colle-la pour qu\'il lise ces documents.</p>' +
-          '<p class="sub-note" style="margin:0 0 10px;">2. Quand Claude a fini, range-les dans Archive : ils ne seront plus relus.</p>' +
-          '<div class="modal-actions" style="flex-wrap:wrap;"><button type="button" class="btn-primary" id="df-claude">Copier et ouvrir Claude</button>' +
-          '<button type="button" class="btn-secondary" id="df-archiver">Ranger dans Archive</button>' +
-          '<button type="button" class="btn-ghost" id="mod-close">Fermer</button></div>'
+          '<p class="sub-note" style="margin:12px 0 6px;">1. Je copie la demande et j\'ouvre Claude ou Gemini : colle-la pour qu\'il lise ces documents.</p>' +
+          '<p class="sub-note" style="margin:0 0 10px;">2. Une fois terminé, range-les dans Archive : ils ne seront plus relus.</p>' +
+          '<div class="modal-actions" style="flex-wrap:wrap;">' +
+            '<button type="button" class="' + (defAs === 'gemini' ? 'btn-secondary' : 'btn-primary') + '" id="df-claude">Copier · Claude</button>' +
+            '<button type="button" class="' + (defAs === 'gemini' ? 'btn-primary' : 'btn-secondary') + '" id="df-gemini">Copier · Gemini</button>' +
+            '<button type="button" class="btn-secondary" id="df-archiver">Ranger dans Archive</button>' +
+            '<button type="button" class="btn-ghost" id="mod-close">Fermer</button></div>'
         : '<p style="margin:0 0 10px;">Aucun nouveau document. Tout ce qui a été lu est déjà dans Archive.</p>' +
           '<div class="modal-actions"><button type="button" class="btn-ghost" id="mod-close">Fermer</button></div>'));
     document.getElementById('mod-close').onclick = closeModal;
     const bc = document.getElementById('df-claude');
-    if (bc) bc.onclick = async () => {
-      try { await navigator.clipboard.writeText(demande); showToast('Demande copiée'); } catch (_) { showToast('Copie impossible : écris « Actualise mes finances » à Claude'); }
-      window.open(lien, '_blank', 'noopener');
-    };
+    if (bc) bc.onclick = () => lancerAssistant('claude', demande);
+    const bg = document.getElementById('df-gemini');
+    if (bg) bg.onclick = () => lancerAssistant('gemini', demande);
     const ba = document.getElementById('df-archiver');
     if (ba) ba.onclick = async () => {
       ba.disabled = true;
@@ -1507,84 +1556,48 @@
     );
   }
 
-  /** Charge une photo de repas en arrière-plan, puis redessine. */
-  /** charger : lire la photo dans le Drive si elle n'est pas encore gardée (fiche ouverte, ou bouton « Charger les photos »). */
+  /** Met à jour directement l'image dans le DOM sans redessiner toute la page. */
+  function appliquerPhotoDansDom(fileId, url) {
+    const safe = url.replace(/'/g, '%27');
+    document.querySelectorAll('[data-photo-id]').forEach((el) => {
+      if (el.getAttribute('data-photo-id') === fileId) {
+        el.style.backgroundImage = 'url(\'' + safe + '\')';
+      }
+    });
+  }
+  /** Charge une photo de repas en arrière-plan, puis l'applique sans reconstruire toute la grille. */
   function photoStyle(fileId, charger) {
     const url = state.photos[fileId];
     if (url) return 'background-image:url(\'' + url.replace(/'/g, '%27') + '\');';
     const cle = fileId + (charger ? '|c' : '');
     if (!photoStyle.demandes[cle]) {
       photoStyle.demandes[cle] = true;
-      Api.fetchPhoto(fileId, !!charger).then((u) => { if (u) { state.photos[fileId] = u; } render(); });
+      Api.fetchPhoto(fileId, !!charger).then((u) => {
+        if (u) {
+          state.photos[fileId] = u;
+          appliquerPhotoDansDom(fileId, u);
+        }
+      });
     }
     return '';
   }
   photoStyle.demandes = {};
   async function chargerToutesPhotos() {
     const liste = state.vie.alimentation.repas.filter((r) => r.photo && !state.photos[r.photo]);
+    if (!liste.length) return;
     let n = 0, ok = 0;
     for (const r of liste) {
       n++;
       state.photosProgres = 'Photos : ' + n + ' / ' + liste.length;
-      render();
+      const progEl = document.querySelector('[data-action="charger-photos"] + .sub-note');
+      if (progEl) progEl.textContent = state.photosProgres;
+      else if (n === 1) render();
       const u = await Api.fetchPhoto(r.photo, true);
-      if (u) { state.photos[r.photo] = u; ok++; }
+      if (u) { state.photos[r.photo] = u; ok++; appliquerPhotoDansDom(r.photo, u); }
       else if (n <= 2 && Api.erreurPhoto(r.photo)) { state.photosProgres = 'Arrêté : ' + Api.erreurPhoto(r.photo); render(); return; }
     }
     state.photosProgres = ok + ' photo' + (ok > 1 ? 's' : '') + ' chargée' + (ok > 1 ? 's' : '') + '.';
     render();
-  }
-
-  function renderFicheRepas(r) {
-    return (
-      '<header class="topbar"><div class="topbar-row">' +
-        '<button class="btn-back" type="button" data-repas="">‹ Alimentation</button>' +
-        '<h2 class="topbar-title">Fiche repas</h2>' +
-        '<div class="header-icons">' + talkIcon() + '</div>' +
-      '</div></header>' +
-      renderDemoBanner() +
-      (r.photo ? '<div class="fiche-photo" style="' + photoStyle(r.photo, true) + '"></div>' +
-        (!state.photos[r.photo] && Api.erreurPhoto(r.photo) ? '<p class="sub-note">Photo pas chargée : ' + esc(Api.erreurPhoto(r.photo)) + '</p>' : '') : '') +
-      '<div class="card">' +
-        '<h3 style="margin:0 0 4px;">' + esc(r.nom) + '</h3>' +
-        (r.description ? '<p class="sub-note" style="margin:0 0 8px;">' + esc(r.description) + '</p>' : '') +
-        '<p class="card-label" style="margin-top:12px;">Ingrédients</p>' +
-        (r.ingredients.length ? '<ul class="fiche-liste">' + r.ingredients.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : vide('Pas encore décrits.')) +
-        '<p class="card-label" style="margin-top:12px;">Étapes</p>' +
-        (r.etapes.length ? '<ol class="fiche-liste">' + r.etapes.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ol>' : vide('Pas d\'étapes notées (pas toujours nécessaire).')) +
-        (r.notes ? '<p class="sub-note" style="margin:10px 0 0;">' + esc(r.notes) + '</p>' : '') +
-        '<div class="modal-actions"><button type="button" class="btn-secondary" data-edit-repas="' + esc(r.id) + '">' + ICO('crayon') + ' Modifier la fiche</button></div>' +
-      '</div>' +
-      (r.aAnalyser ? '<p class="sub-note">Cette photo n\'est pas encore décrite. Claude pourra proposer les ingrédients quand tu le lui demanderas ; tu pourras les corriger ici.</p>' : '')
-    );
-  }
-
-  function openRepasModal(id) {
-    const r = state.vie.alimentation.repas.find((x) => x.id === id);
-    if (!r) return;
-    openModal(
-      '<h3 style="margin:0 0 10px;">Modifier la fiche</h3>' +
-      '<div class="field"><label for="rep-nom">Nom</label><input id="rep-nom" type="text" value="' + esc(r.nom) + '"></div>' +
-      '<div class="field"><label for="rep-ing">Ingrédients (un par ligne)</label><textarea id="rep-ing" rows="7">' + esc(r.ingredients.join('\n')) + '</textarea></div>' +
-      '<div class="field"><label for="rep-eta">Étapes (une par ligne, facultatif)</label><textarea id="rep-eta" rows="6">' + esc(r.etapes.join('\n')) + '</textarea></div>' +
-      '<div class="field"><label for="rep-not">Notes</label><textarea id="rep-not" rows="2">' + esc(r.notes) + '</textarea></div>' +
-      '<div class="modal-actions">' +
-        '<button type="button" class="btn-primary" id="rep-save">Enregistrer</button>' +
-        '<button type="button" class="btn-ghost" id="mod-close">Annuler</button>' +
-      '</div>'
-    );
-    document.getElementById('mod-close').onclick = closeModal;
-    document.getElementById('rep-save').onclick = async () => {
-      const payload = {
-        id: r.id,
-        nom: document.getElementById('rep-nom').value.trim() || r.nom,
-        ingredients: document.getElementById('rep-ing').value.trim(),
-        etapes: document.getElementById('rep-eta').value.trim(),
-        notes: document.getElementById('rep-not').value.trim()
-      };
-      closeModal();
-      await runMutation('setRepas', payload, 'Fiche enregistrée');
-    };
   }
 
   let cuisine = null;
@@ -1592,7 +1605,8 @@
     if (!cuisine) {
       cuisine = window.Cuisine.creer({
         state: state, ICO: ICO, Api: Api, render: render, runMutation: runMutation, openModal: openModal, closeModal: closeModal,
-        showToast: showToast, photoStyle: photoStyle, setData: setData, vide: vide, talkIcon: talkIcon, renderDemoBanner: renderDemoBanner
+        showToast: showToast, photoStyle: photoStyle, setData: setData, vide: vide, talkIcon: talkIcon, renderDemoBanner: renderDemoBanner,
+        ouvrirAssistant: ouvrirAssistant
       });
     }
     return cuisine;
@@ -1857,9 +1871,25 @@
         '</div>' +
       '</div>' +
 
+      '<div class="card">' +
+        '<h3 style="margin:0 0 8px;">Assistant (Claude et Gemini)</h3>' +
+        '<p class="sub-note" style="margin:0 0 10px;">Les deux peuvent lire et actualiser le même Google Sheet. Choisis celui que le bouton micro ouvre en premier.</p>' +
+        '<div class="chips">' +
+          [['claude', 'Claude'], ['gemini', 'Gemini'], ['choix', 'Me demander']].map((a) =>
+            '<button type="button" class="chip ' + (assistantDefaut() === a[0] ? 'active' : '') + '" data-set-assistant="' + a[0] + '">' + a[1] + '</button>'
+          ).join('') +
+        '</div>' +
+        '<div class="field" style="margin-top:12px;">' +
+          '<label for="cfg-gemini">Lien Gemini (ou lien de ton Gem dédié)</label>' +
+          '<input id="cfg-gemini" type="url" placeholder="https://gemini.google.com/app" value="' + esc(reg.lien_gemini || '') + '">' +
+        '</div>' +
+        '<div class="modal-actions"><button type="button" class="btn-secondary btn-small" id="btn-save-gemini">Enregistrer le lien Gemini</button></div>' +
+      '</div>' +
+
       (function () {
         const eb = Api.etatBase();
         const live = Api.isLive();
+        const nbAtt = Api.enAttente ? Api.enAttente() : 0;
         let etat;
         if (!live) etat = 'Pas connecté : l\'app montre la démo fictive.';
         else if (eb.erreur && !eb.pret) etat = 'Pas joint : ' + eb.erreur;
@@ -1867,8 +1897,9 @@
         else etat = 'Connecté : ' + eb.onglets + ' onglets lus dans ton Google Sheet.';
         return '<div class="card">' +
           '<h3 style="margin:0 0 8px;">Tes données</h3>' +
-          '<p class="sub-note" style="margin:0 0 12px;">Elles sont dans ton Google Sheet « Mon plein potentiel – données », lues et écrites par ton script Google. Chaque changement est enregistré tout de suite.</p>' +
+          '<p class="sub-note" style="margin:0 0 12px;">Elles sont dans ton Google Sheet « Mon plein potentiel – données », lues et écrites par ton script Google (ainsi que par Claude ou Gemini).</p>' +
           '<p style="margin:0 0 12px;">' + esc(etat) + '</p>' +
+          (nbAtt ? '<p class="sub-note" style="margin:0 0 12px;color:var(--warn);">' + nbAtt + ' changement' + (nbAtt > 1 ? 's' : '') + ' en attente hors-ligne (synchronisés automatiquement au retour du réseau).</p>' : '') +
           '<p class="sub-note" style="margin:0 0 12px;">Version de l\'app : ' + VERSION_APP + (state.agendaSync ? ' · Agenda : ' + esc(state.agendaSync) : '') + '</p>' +
           (function () {
             const ec = Api.etatCommun ? Api.etatCommun() : null;
@@ -2030,7 +2061,7 @@
     const id = c ? String(c['ID calendrier'] || '').trim() : '';
     return !id || id === 'principal' ? 'primary' : id;
   }
-  const VERSION_APP = 22;
+  const VERSION_APP = 23;
   let agendaLocalAEcrire = false;
   const ajoutsRecents = {}; // ID → moment où l'app l'a ajouté (gardé visible le temps que Google le montre)
   /* Met l'événement tout de suite dans l'agenda affiché, sans attendre Google (rien n'est écrit ici). */
@@ -2114,11 +2145,14 @@
       F.sheetToObjects(state.raw['Agenda'] || []).forEach((a) => { anciens[String(a['ID'])] = a; });
       const lignes = [ENTETES_AGENDA];
       const vus = {};
-      // Tous les calendriers lus en même temps ; un calendrier qui ne répond pas n'empêche pas les autres.
+      // Tous les calendriers lus en un seul appel Apps Script (avec repli automatique si l'ancien script est encore déployé).
       const ids = Object.keys(cals);
-      const lus = await Promise.all(ids.map((calId) => Api.listerEvenements(calId, debut, fin).then((evs) => ({ ok: true, evs: evs || [] }), (err) => ({ ok: false, err: err }))));
+      const tous = Api.listerTousEvenements
+        ? await Api.listerTousEvenements(ids, debut, fin)
+        : null;
+      const lus = ids.map((calId) => (tous && tous[calId]) || { ok: false, error: 'erreur' });
       const rates = ids.filter((_, i) => !lus[i].ok);
-      if (rates.length === ids.length) throw lus[0].err;
+      if (rates.length === ids.length) throw (lus[0].err || new Error(lus[0].error || 'Google Agenda indisponible'));
       // Un calendrier pas lu : on garde ses événements tels qu'ils étaient, pour ne rien effacer par erreur.
       Object.keys(anciens).forEach((id) => {
         const a = anciens[id];
@@ -2331,11 +2365,23 @@
   }
 
   async function runMutation(action, payload, okMsg) {
+    let enFile = false;
     try {
-      showToast('Enregistrement…');
-      const updated = await Api.mutate(action, payload);
+      const updated = await Api.mutate(action, payload, {
+        onLocal: (localData) => {
+          setData(localData);
+          if (Api.isLive()) showToast('Enregistrement…');
+        },
+        onRollback: (ancienData) => {
+          setData(ancienData);
+        },
+        onQueued: () => {
+          enFile = true;
+        }
+      });
       setData(updated);
-      showToast('✓ Enregistré : ' + okMsg.charAt(0).toLowerCase() + okMsg.slice(1));
+      if (enFile) showToast('Hors-ligne : gardé localement, sera synchronisé au retour du réseau.');
+      else showToast('✓ Enregistré : ' + okMsg.charAt(0).toLowerCase() + okMsg.slice(1));
     } catch (err) {
       showToast('Pas enregistré. ' + (err.message || 'Réessaie dans un instant.'), 'err');
     }
@@ -2482,10 +2528,24 @@
     document.querySelectorAll('[data-repas]').forEach((el) => {
       el.onclick = () => { memoriserVue(); state.repasOuvert = el.getAttribute('data-repas'); window.scrollTo(0, 0); render(); };
     });
-    document.querySelectorAll('[data-edit-repas]').forEach((el) => {
-      el.onclick = () => openRepasModal(el.getAttribute('data-edit-repas'));
-    });
     if (state.section === 'moi' && state.moiTab === 'alimentation') cuisineMod().lier();
+    document.querySelectorAll('[data-action="ouvrir-assistant"]').forEach((el) => {
+      el.onclick = () => ouvrirAssistant('choix');
+    });
+    document.querySelectorAll('[data-bilan-assistant]').forEach((el) => {
+      el.onclick = () => lancerAssistant(el.getAttribute('data-bilan-assistant'), texteBilanDuSoir());
+    });
+    document.querySelectorAll('[data-set-assistant]').forEach((el) => {
+      el.onclick = () => runMutation('setReglage', { cle: 'assistant_defaut', valeur: el.getAttribute('data-set-assistant') }, 'Assistant enregistré');
+    });
+    const btnSaveGemini = document.getElementById('btn-save-gemini');
+    if (btnSaveGemini) {
+      btnSaveGemini.onclick = () => {
+        const val = (document.getElementById('cfg-gemini') || {}).value.trim();
+        if (val && !/^https:\/\//i.test(val)) { showToast('Le lien doit commencer par https://', 'err'); return; }
+        runMutation('setReglage', { cle: 'lien_gemini', valeur: val }, 'Lien Gemini enregistré');
+      };
+    }
     document.querySelectorAll('[data-epicerie]').forEach((el) => {
       el.onclick = () => {
         const id = el.getAttribute('data-epicerie');
@@ -2693,11 +2753,9 @@
   poserGarde();
   gardePosee = false; // la première garde n'a pas de geste : on en repose une au premier toucher
   refreshData(false);
-  // Les données arrivent de la base de l'artefact un peu après le démarrage, puis à chaque changement.
-  let premiereSync = true;
+  // Synchronisations périodiques / retour en ligne : redessine avec les données fraîches.
   Api.surChangement(() => {
     refreshData(true);
-    if (premiereSync && Api.isLive() && Api.etatBase().pret) { premiereSync = false; setTimeout(() => syncAgenda(true), 300); setTimeout(() => syncEcrans(false), 2500); }
     if (state.section === 'parametres' || state.moiTab === 'parametres') render();
   });
 })();

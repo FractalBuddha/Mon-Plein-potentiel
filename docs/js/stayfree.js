@@ -1,7 +1,7 @@
 /* Lecture d'un export StayFree (CSV, ou tableur rendu en texte par Google Drive).
    Le format exact peut varier selon la version : on reconnaît trois dispositions.
    A : une ligne par appli, une colonne par jour ; B : une ligne par (jour, appli, durée) ; C : une ligne par jour avec le total. */
-(function () {
+(function (global) {
   const MOIS = { jan: 1, janv: 1, feb: 2, fev: 2, 'fév': 2, mar: 3, mars: 3, apr: 4, avr: 4, may: 5, mai: 5, jun: 6, juin: 6, jul: 7, juil: 7, aug: 8, aout: 8, 'août': 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12, 'déc': 12 };
   const z = (n) => String(n).padStart(2, '0');
   let ordre = 'jm'; // jour/mois ou mois/jour pour les dates ambiguës, décidé pour tout le fichier
@@ -132,5 +132,7 @@
       return { date: d, minutes: Math.round(total), deverrouillages: j.deverrouillages, applis: apps.slice(0, 3).map((a) => a.nom + ' ' + hm(a.min)).join(', ') };
     }).filter((j) => j.minutes > 0 || j.deverrouillages);
   }
-  window.StayFree = { lire: lire, date: date, duree: duree };
-})();
+  const api = { lire: lire, date: date, duree: duree };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else global.StayFree = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -244,6 +244,8 @@
         ['carte_jour_releve', 27, 'Carte commune : jour du relevé'],
         ['carte_delai_paiement_jours', 23, 'Carte commune : jours avant la date limite'],
         ['lien_claude', 'https://claude.ai/new', 'Lien du bouton Claude (ouvre l\'application Claude)'],
+        ['lien_gemini', 'https://gemini.google.com/app', 'Lien du bouton Gemini (ou lien d\'un Gem dédié)'],
+        ['assistant_defaut', 'choix', 'Assistant ouvert par le micro : claude, gemini ou choix'],
         ['part_moi', '55', 'Part au compte conjoint, en % (fictif en démo)'],
         ['nom_partenaire', 'l\'autre personne', 'Nom affiché dans Commun et Relation'],
         ['date_paye_connue', addDays(today, -4), 'Une date de paye passée, pour repérer les mois à trois payes'],
