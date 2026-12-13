@@ -2061,7 +2061,7 @@
     const id = c ? String(c['ID calendrier'] || '').trim() : '';
     return !id || id === 'principal' ? 'primary' : id;
   }
-  const VERSION_APP = 23;
+  const VERSION_APP = 24;
   let agendaLocalAEcrire = false;
   const ajoutsRecents = {}; // ID → moment où l'app l'a ajouté (gardé visible le temps que Google le montre)
   /* Met l'événement tout de suite dans l'agenda affiché, sans attendre Google (rien n'est écrit ici). */
@@ -2174,10 +2174,14 @@
             tag ? tag[1].trim() : cals[calId], ev.end && ev.end.dateTime ? hhmm(ev.end.dateTime) : '', calId]);
         });
       });
-      // Un événement que l'app vient d'ajouter et que Google ne montre pas encore reste visible.
+      // Un événement que l'app vient d'ajouter ou qu'un assistant a écrit dans le Sheet (sans GA-) reste visible jusqu'à son export.
       Object.keys(anciens).forEach((id) => {
         const a = anciens[id];
-        if (!vus[id] && ajoutsRecents[id] && Date.now() - ajoutsRecents[id] < 300000) { vus[id] = true; lignes.push(ENTETES_AGENDA.map((k) => a[k] !== undefined ? a[k] : '')); }
+        const attenteExport = !/^GA-/.test(id) && !/^NOUVEAU-/.test(id);
+        if (!vus[id] && (attenteExport || (ajoutsRecents[id] && Date.now() - ajoutsRecents[id] < 300000))) {
+          vus[id] = true;
+          lignes.push(ENTETES_AGENDA.map((k) => a[k] !== undefined ? a[k] : ''));
+        }
       });
       // On garde l'archive des événements plus anciens que la fenêtre lue.
       Object.keys(anciens).forEach((id) => {

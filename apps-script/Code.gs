@@ -272,7 +272,7 @@ function getData_() {
         const sh = cs.getSheetByName(n);
         if (!sh) return;
         const v = lireFeuille_(sh, csTz);
-        if (v.length) {
+        if (v.length > 1) {
           out[n] = v;
           lusDansCommun[n] = true;
         } else {
@@ -1443,20 +1443,33 @@ function installerDeclencheurs() {
 }
 
 /**
- * Agenda dans les deux sens : ce que Claude ou l'app ajoute dans l'onglet Agenda (lignes sans « GA- »)
- * est créé dans le Google Agenda principal, puis revient par l'import comme une ligne GA-.
- * Le domaine voyage dans la description de l'événement : « [Domaine : Travail] ».
+ * Agenda dans les deux sens : ce que Claude, Gemini ou l'app ajoute dans l'onglet Agenda (lignes sans « GA- »)
+ * est créé dans le bon Google Agenda (selon Calendriers, sinon principal) avec sa vraie heure de fin,
+ * puis revient par l'import comme une ligne GA-. Le domaine voyage dans la description : « [Domaine : Travail] ».
  */
 function exporterAgenda_() {
-  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Agenda');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ss.getSheetByName('Agenda');
   if (!sh || sh.getLastRow() < 2) return 0;
-  const tz = Session.getScriptTimeZone();
+  const tz = fuseau_(ss);
+  const calParDom = {};
+  const shCal = ss.getSheetByName('Calendriers');
+  if (shCal && shCal.getLastRow() > 1) {
+    const cv = shCal.getDataRange().getValues();
+    const ch = cv[0].map(String);
+    const cDomC = findCol_(ch, ['Domaine']), cIdC = findCol_(ch, ['ID calendrier']);
+    cv.slice(1).forEach(function (r) {
+      const dom = String(r[cDomC] || '').trim();
+      let cid = String(r[cIdC] || '').trim();
+      if (dom && cid) calParDom[dom.toLowerCase()] = cid === 'principal' ? 'primary' : cid;
+    });
+  }
   const data = sh.getDataRange().getValues();
   const h = data[0].map(String);
   const c = function (n) { return findCol_(h, [n]); };
-  const cId = c('ID'), cDate = c('Date'), cHeure = c('Heure'), cTitre = c('Titre'), cStatut = c('Statut'), cNotes = c('Notes'), cDom = c('Domaine');
+  const cId = c('ID'), cDate = c('Date'), cHeure = c('Heure'), cFin = c('Fin'),
+    cTitre = c('Titre'), cStatut = c('Statut'), cNotes = c('Notes'), cDom = c('Domaine');
   const auj = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
-  const cal = CalendarApp.getDefaultCalendar();
   const aSupprimer = [];
   for (let i = 1; i < data.length; i++) {
     const r = data[i];
@@ -1466,14 +1479,25 @@ function exporterAgenda_() {
     if (cStatut !== -1 && /annul/i.test(String(r[cStatut]))) continue;
     const titre = String(r[cTitre] || '').trim();
     if (!titre) continue;
-    const desc = (cDom !== -1 && r[cDom] ? '[Domaine : ' + String(r[cDom]).trim() + ']\n' : '') + (cNotes !== -1 ? String(r[cNotes] || '') : '');
-    const p = date.split('-').map(Number);
+    const dom = cDom !== -1 ? String(r[cDom] || '').trim() : '';
+    const desc = (dom ? '[Domaine : ' + dom + ']\n' : '') + (cNotes !== -1 ? String(r[cNotes] || '') : '');
     const min = cHeure !== -1 ? minutesOf_(r[cHeure]) : null;
+    const minFin = cFin !== -1 ? minutesOf_(r[cFin]) : null;
+    let evPayload;
     if (min === null) {
-      cal.createAllDayEvent(titre, new Date(p[0], p[1] - 1, p[2]), { description: desc });
+      const p = date.split('-').map(Number);
+      const lendemain = Utilities.formatDate(new Date(p[0], p[1] - 1, p[2] + 1), tz, 'yyyy-MM-dd');
+      evPayload = { summary: titre, description: desc, allDay: true, startTime: date, endTime: lendemain };
     } else {
-      const debut = new Date(p[0], p[1] - 1, p[2], Math.floor(min / 60), min % 60);
-      cal.createEvent(titre, debut, new Date(debut.getTime() + 3600000), { description: desc });
+      const finM = (minFin !== null && minFin > min) ? minFin : Math.min(23 * 60 + 59, min + 60);
+      evPayload = { summary: titre, description: desc, allDay: false, startTime: date + 'T' + hhmm_(min) + ':00', endTime: date + 'T' + hhmm_(finM) + ':00' };
+    }
+    const calId = (dom && calParDom[dom.toLowerCase()]) || 'primary';
+    try {
+      Calendar.Events.insert(ressourceEvenement_(evPayload, tz), calId);
+    } catch (err) {
+      if (calId === 'primary') throw err;
+      Calendar.Events.insert(ressourceEvenement_(evPayload, tz), 'primary');
     }
     aSupprimer.push(i + 1);
   }
