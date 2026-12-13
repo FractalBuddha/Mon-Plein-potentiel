@@ -110,18 +110,31 @@
     if (!json || !json.ok) throw new Error((json && json.error) || 'Le script Google n\'a pas pu répondre.');
     return json;
   }
+  /* Un appel au script qui ne répond pas s'arrête au bout du délai, au lieu de faire tourner l'app sans fin. */
+  async function avecDelai(url, opts, ms) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const t = ctl ? setTimeout(function () { ctl.abort(); }, ms) : null;
+    try {
+      return await fetch(url, ctl ? Object.assign({ signal: ctl.signal }, opts) : opts);
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw new Error(opts.method === 'POST'
+        ? 'Le script Google n\'a pas confirmé à temps. Actualise pour voir si le changement est passé.'
+        : 'Le script Google ne répond pas (plus de ' + Math.round(ms / 1000) + ' s). Réessaie dans un instant.');
+      throw new Error('Pas de connexion au script Google. Vérifie ton réseau.');
+    } finally { if (t) clearTimeout(t); }
+  }
   async function appelGet(params, cfg) {
     const c = cfg || loadConfig();
     if (!isLive(c)) throw new Error('Pas connecté à tes données.');
-    const res = await fetch(adresse(c, params), { method: 'GET', credentials: 'omit', redirect: 'follow' });
+    const res = await avecDelai(adresse(c, params), { method: 'GET', credentials: 'omit', redirect: 'follow' }, 40000);
     return lireReponse(res);
   }
   async function appelPost(corps, cfg) {
     const c = cfg || loadConfig();
     if (!isLive(c)) throw new Error('Pas connecté à tes données.');
     // text/plain : pas de requête préalable (CORS), le script lit le JSON lui-même.
-    const res = await fetch(c.url, { method: 'POST', credentials: 'omit', redirect: 'follow',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: c.token }, corps)) });
+    const res = await avecDelai(c.url, { method: 'POST', credentials: 'omit', redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: c.token }, corps)) }, 60000);
     return lireReponse(res);
   }
 

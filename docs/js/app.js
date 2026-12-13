@@ -76,12 +76,22 @@
     return d.toLocaleDateString('fr-CA', { day: 'numeric', month: 'short' }).replace(/\.$/, '');
   }
 
-  function showToast(msg) {
+  /* Le message du bas dit clairement où en est un changement : en cours (reste affiché),
+     enregistré (vert, avec ✓) ou pas enregistré (rouge, reste plus longtemps, touche pour fermer). */
+  function showToast(msg, genre) {
     const el = document.getElementById('toast');
-    el.textContent = msg;
-    el.classList.remove('hidden');
+    const m = String(msg || '');
+    const g = genre || (/^✓/.test(m) ? 'ok'
+      : /^(erreur|google agenda :|le script|pas de connexion|pas connecté|impossible)/i.test(m) || /n'a pas pu|pas été enregistr|ne répond pas/i.test(m) ? 'err'
+      : /(…|\.\.\.)$/.test(m) ? 'attente' : 'info');
+    el.textContent = g === 'err' && !/^⚠/.test(m) ? '⚠ ' + m : m;
+    el.classList.remove('hidden', 'toast-ok', 'toast-err', 'toast-attente');
+    el.classList.add('toast-' + (g === 'info' ? 'ok' : g));
+    if (g === 'info') el.classList.remove('toast-ok');
+    el.onclick = () => el.classList.add('hidden');
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => el.classList.add('hidden'), 2800);
+    const duree = g === 'err' ? 7000 : g === 'attente' ? 70000 : g === 'ok' ? 3500 : 2800;
+    showToast._t = setTimeout(() => el.classList.add('hidden'), duree);
   }
 
   /**
@@ -2019,6 +2029,24 @@
     const id = c ? String(c['ID calendrier'] || '').trim() : '';
     return !id || id === 'principal' ? 'primary' : id;
   }
+  let agendaLocalAEcrire = false;
+  const ajoutsRecents = {}; // ID → moment où l'app l'a ajouté (gardé visible le temps que Google le montre)
+  /* Met l'événement tout de suite dans l'agenda affiché, sans attendre Google (rien n'est écrit ici). */
+  function poserLocalement(id, e, calId, ancienId) {
+    const lignes = ((state.raw && state.raw['Agenda']) || [ENTETES_AGENDA]).map((r) => r.slice());
+    const ent = lignes[0] || ENTETES_AGENDA;
+    const iId = ent.indexOf('ID');
+    const vals = { 'ID': id, 'Date': e.date, 'Heure': e.heure || '', 'Titre': e.titre, 'Statut': 'À faire', 'Notes': e.notes || '', 'Domaine': e.domaine || '', 'Fin': e.fin || '', 'Calendrier': calId };
+    const ligne = ent.map((k) => (vals[k] !== undefined ? vals[k] : ''));
+    const pos = lignes.findIndex((r, i) => i > 0 && String(r[iId]) === String(ancienId || id));
+    if (pos > 0) {
+      const ancien = lignes[pos];
+      lignes[pos] = ent.map((k, j) => (vals[k] !== undefined && k !== 'Statut' ? vals[k] : ancien[j]));
+    } else lignes.push(ligne);
+    ajoutsRecents[id] = Date.now();
+    agendaLocalAEcrire = true; // l'onglet Agenda du Sheet sera réécrit à la prochaine synchro
+    setData(Object.assign({}, state.raw, { 'Agenda': lignes }));
+  }
   function hhmm(dt) { const m = /T(\d{2}:\d{2})/.exec(String(dt || '')); return m ? m[1] : ''; }
   /* StayFree : l'app lit le dernier export déposé dans le dossier Drive « Données téléphone »
      et met à jour l'onglet Écrans (une ligne par jour). Relu au plus toutes les 3 heures, ou quand le fichier change. */
@@ -2084,9 +2112,19 @@
       F.sheetToObjects(state.raw['Agenda'] || []).forEach((a) => { anciens[String(a['ID'])] = a; });
       const lignes = [ENTETES_AGENDA];
       const vus = {};
-      for (const calId of Object.keys(cals)) {
-        const evs = await Api.listerEvenements(calId, debut, fin);
-        evs.forEach((ev) => {
+      // Tous les calendriers lus en même temps ; un calendrier qui ne répond pas n'empêche pas les autres.
+      const ids = Object.keys(cals);
+      const lus = await Promise.all(ids.map((calId) => Api.listerEvenements(calId, debut, fin).then((evs) => ({ ok: true, evs: evs || [] }), (err) => ({ ok: false, err: err }))));
+      const rates = ids.filter((_, i) => !lus[i].ok);
+      if (rates.length === ids.length) throw lus[0].err;
+      // Un calendrier pas lu : on garde ses événements tels qu'ils étaient, pour ne rien effacer par erreur.
+      Object.keys(anciens).forEach((id) => {
+        const a = anciens[id];
+        if (rates.indexOf(String(a['Calendrier'] || 'primary')) !== -1) { vus[id] = true; lignes.push(ENTETES_AGENDA.map((k) => a[k] !== undefined ? a[k] : '')); }
+      });
+      ids.forEach((calId, i) => {
+        if (!lus[i].ok) return;
+        lus[i].evs.forEach((ev) => {
           if (!ev || !ev.id || ev.status === 'cancelled') return;
           if (ev.eventType === 'birthday' || /^joyeux anniversaire/i.test(String(ev.summary || ''))) return; // ta fête (profil Google) n'a pas sa place ici
           const id = 'GA-' + ev.id;
@@ -2099,18 +2137,24 @@
             ancien['Statut'] || 'À faire', desc.replace(/\[Domaine\s*:[^\]]*\]\s*/i, '').trim(),
             tag ? tag[1].trim() : cals[calId], ev.end && ev.end.dateTime ? hhmm(ev.end.dateTime) : '', calId]);
         });
-      }
+      });
+      // Un événement que l'app vient d'ajouter et que Google ne montre pas encore reste visible.
+      Object.keys(anciens).forEach((id) => {
+        const a = anciens[id];
+        if (!vus[id] && ajoutsRecents[id] && Date.now() - ajoutsRecents[id] < 300000) { vus[id] = true; lignes.push(ENTETES_AGENDA.map((k) => a[k] !== undefined ? a[k] : '')); }
+      });
       // On garde l'archive des événements plus anciens que la fenêtre lue.
       Object.keys(anciens).forEach((id) => {
         const a = anciens[id];
         if (!vus[id] && String(a['Date'] || '') < debut.slice(0, 10)) lignes.push(ENTETES_AGENDA.map((k) => a[k] !== undefined ? a[k] : ''));
       });
       const avant = JSON.stringify(state.raw['Agenda'] || []);
-      if (JSON.stringify(lignes) !== avant) {
+      if (agendaLocalAEcrire || JSON.stringify(lignes) !== avant) {
+        agendaLocalAEcrire = false;
         const data = await Api.mutate('remplacerOnglet', { onglet: 'Agenda', lignes: lignes });
         setData(data);
       }
-      state.agendaSync = '';
+      state.agendaSync = rates.length ? 'Un calendrier (' + rates.map((c) => cals[c]).join(', ') + ') n\'a pas répondu ; ses événements restent comme avant.' : '';
     } catch (e) {
       state.agendaSync = 'Google Agenda pas joint (' + ((e && (e.code || e.message)) || 'erreur') + ').';
     }
@@ -2124,10 +2168,16 @@
     try {
       horaireMeteoA = 0;
       completerMeteoMoments();
+      // chargerCommun relit déjà toutes les données (une seule lecture au lieu de deux).
       if (Api.chargerCommun) await Api.chargerCommun();
-      if (Api.isLive()) { try { await Api.fetchLiveData(Api.loadConfig(), true); } catch (_) {} }
-      await syncAgenda(false);
-      showToast('✓ Données actualisées');
+      else if (Api.isLive()) { try { await Api.fetchLiveData(Api.loadConfig(), true); } catch (_) {} }
+      const eb = Api.etatBase ? Api.etatBase() : null;
+      if (!(eb && eb.erreur)) await syncAgenda(false); // données pas jointes : inutile d'attendre aussi l'agenda
+      if (eb && eb.erreur) showToast('Actualisation incomplète : ' + eb.erreur, 'err');
+      else if (state.agendaSync) showToast(state.agendaSync, 'err');
+      else showToast('✓ Données actualisées');
+    } catch (e) {
+      showToast('Actualisation impossible : ' + ((e && e.message) || 'erreur'), 'err');
     } finally {
       state.actualisationEnCours = false;
       render();
@@ -2170,15 +2220,39 @@
       const e = lireChampsEvenement();
       if (!e.titre || !e.date) { showToast('Indique au moins un titre et une date'); return; }
       closeModal();
+      // L'événement apparaît tout de suite ; Google Agenda est mis à jour en arrière-plan.
+      const tmp = nouveau ? 'NOUVEAU-' + Date.now() : ev.id;
+      const g = versGoogle(e);
+      g.calendarId = nouveau ? calendrierDe(e.domaine) : (ev.calendrier || 'primary');
+      const agendaAvant = state.raw && state.raw['Agenda'];
+      poserLocalement(tmp, e, g.calendarId, ev.id);
       showToast('Enregistrement dans Google Agenda…');
+      let note = '';
       try {
-        const g = versGoogle(e);
-        if (nouveau) { g.calendarId = calendrierDe(e.domaine); await Api.creerEvenement(g); }
-        else { g.calendarId = ev.calendrier || 'primary'; g.eventId = String(ev.id).replace(/^GA-/, ''); await Api.modifierEvenement(g); }
-        await syncAgenda(true);
-        showToast('✓ ' + (nouveau ? 'Événement ajouté' : 'Événement modifié'));
+        let r;
+        if (nouveau) {
+          try { r = await Api.creerEvenement(g); }
+          catch (err) {
+            // Calendrier commun en lecture seule pour ton compte : l'événement va dans ton agenda, marqué au bon domaine.
+            if (g.calendarId === 'primary' || !/forbidden|permission|droit|writer|403|not ?found|introuvable/i.test(String((err && err.message) || ''))) throw err;
+            g.calendarId = 'primary';
+            r = await Api.creerEvenement(g);
+            note = ' (dans ton agenda, le calendrier ' + e.domaine + ' n\'accepte pas l\'ajout)';
+          }
+          const vrai = r && r.result && r.result.id ? 'GA-' + r.result.id : tmp;
+          delete ajoutsRecents[tmp];
+          poserLocalement(vrai, e, g.calendarId, tmp);
+        } else {
+          g.eventId = String(ev.id).replace(/^GA-/, '');
+          await Api.modifierEvenement(g);
+        }
+        showToast('✓ Enregistré dans Google Agenda' + note);
+        syncAgenda(true); // relecture en arrière-plan, sans faire attendre
       } catch (err) {
-        showToast('Google Agenda : ' + ((err && (err.message || err.code)) || 'erreur'));
+        delete ajoutsRecents[tmp];
+        if (agendaAvant) setData(Object.assign({}, state.raw, { 'Agenda': agendaAvant })); // on retire ce qui n'a pas été enregistré
+        showToast('Pas enregistré dans Google Agenda : ' + ((err && (err.message || err.code)) || 'erreur'), 'err');
+        syncAgenda(true); // remet l'agenda comme Google le voit
       }
     };
   }
@@ -2244,12 +2318,12 @@
 
   async function runMutation(action, payload, okMsg) {
     try {
-      showToast('Enregistrement...');
+      showToast('Enregistrement…');
       const updated = await Api.mutate(action, payload);
       setData(updated);
-      showToast('✓ ' + okMsg);
+      showToast('✓ Enregistré : ' + okMsg.charAt(0).toLowerCase() + okMsg.slice(1));
     } catch (err) {
-      showToast('Erreur : ' + (err.message || 'impossible d\'enregistrer'));
+      showToast('Pas enregistré. ' + (err.message || 'Réessaie dans un instant.'), 'err');
     }
   }
 
