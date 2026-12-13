@@ -666,7 +666,7 @@
   // vert si les données ont moins de 12 h, rouge au-delà de 12 h sans synchronisation.
   function etatSync() {
     if (!Api.isLive()) return '';
-    if (state.actualisationEnCours || state.syncing || /^Synchronisation/.test(state.agendaSync || '')) return 'sync-jaune';
+    if (state.actualisationEnCours) return 'sync-jaune';
     const c = Api.getCachedData();
     const ts = c && c.ts ? Number(c.ts) : 0;
     return ts && Date.now() - ts < 12 * 3600 * 1000 ? 'sync-vert' : 'sync-rouge';
@@ -1869,6 +1869,7 @@
           '<h3 style="margin:0 0 8px;">Tes données</h3>' +
           '<p class="sub-note" style="margin:0 0 12px;">Elles sont dans ton Google Sheet « Mon plein potentiel – données », lues et écrites par ton script Google. Chaque changement est enregistré tout de suite.</p>' +
           '<p style="margin:0 0 12px;">' + esc(etat) + '</p>' +
+          '<p class="sub-note" style="margin:0 0 12px;">Version de l\'app : ' + VERSION_APP + (state.agendaSync ? ' · Agenda : ' + esc(state.agendaSync) : '') + '</p>' +
           (function () {
             const ec = Api.etatCommun ? Api.etatCommun() : null;
             if (!ec) return '';
@@ -2029,6 +2030,7 @@
     const id = c ? String(c['ID calendrier'] || '').trim() : '';
     return !id || id === 'principal' ? 'primary' : id;
   }
+  const VERSION_APP = 22;
   let agendaLocalAEcrire = false;
   const ajoutsRecents = {}; // ID → moment où l'app l'a ajouté (gardé visible le temps que Google le montre)
   /* Met l'événement tout de suite dans l'agenda affiché, sans attendre Google (rien n'est écrit ici). */
@@ -2165,6 +2167,15 @@
     state.actualisationEnCours = true;
     render();
     showToast('Actualisation…');
+    // Le bouton ne reste jamais jaune plus de 45 s : au-delà, la suite continue en arrière-plan.
+    let fini = false;
+    const garde = setTimeout(() => {
+      if (fini) return;
+      fini = true;
+      state.actualisationEnCours = false;
+      render();
+      showToast('Le script Google est lent : la lecture continue en arrière-plan. Version ' + VERSION_APP + '.', 'err');
+    }, 45000);
     try {
       horaireMeteoA = 0;
       completerMeteoMoments();
@@ -2172,15 +2183,18 @@
       if (Api.chargerCommun) await Api.chargerCommun();
       else if (Api.isLive()) { try { await Api.fetchLiveData(Api.loadConfig(), true); } catch (_) {} }
       const eb = Api.etatBase ? Api.etatBase() : null;
-      if (!(eb && eb.erreur)) await syncAgenda(false); // données pas jointes : inutile d'attendre aussi l'agenda
+      const ec = Api.etatCommun ? Api.etatCommun() : null;
+      if (!(eb && eb.erreur)) await syncAgenda(true); // données pas jointes : inutile d'attendre aussi l'agenda
+      if (fini) return;
       if (eb && eb.erreur) showToast('Actualisation incomplète : ' + eb.erreur, 'err');
+      else if (ec && ec.erreur) showToast('Sheet Commun pas lu : ' + ec.erreur, 'err');
       else if (state.agendaSync) showToast(state.agendaSync, 'err');
-      else showToast('✓ Données actualisées');
+      else showToast('✓ Données actualisées (version ' + VERSION_APP + ')');
     } catch (e) {
-      showToast('Actualisation impossible : ' + ((e && e.message) || 'erreur'), 'err');
+      if (!fini) showToast('Actualisation impossible : ' + ((e && e.message) || 'erreur'), 'err');
     } finally {
-      state.actualisationEnCours = false;
-      render();
+      clearTimeout(garde);
+      if (!fini) { fini = true; state.actualisationEnCours = false; render(); }
     }
   }
 
