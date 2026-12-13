@@ -1627,6 +1627,33 @@
     );
   }
 
+  /* Sports que j'aime, rangés par saison. Une ligne « sports_aimes » dans Réglages (séparés par des virgules) remplace la liste. */
+  const SPORTS_AIMES = [
+    { nom: 'Escalade de bloc', saison: 'an' }, { nom: 'Natation', saison: 'an' }, { nom: 'Marche en nature', saison: 'an' },
+    { nom: 'Jogging', saison: 'an' }, { nom: 'Yoga', saison: 'an' },
+    { nom: 'Raquette', saison: 'hiver' }, { nom: 'Ski de fond', saison: 'hiver' }, { nom: 'Patin à glace', saison: 'hiver' },
+    { nom: 'Vélo', saison: 'ete' }, { nom: 'Tennis', saison: 'ete' }, { nom: 'Patin à roulettes', saison: 'ete' }, { nom: 'Slackline', saison: 'ete' }
+  ];
+  function renderSportsAimes() {
+    const reg = (state.dash && state.dash.reglages) || {};
+    const perso = String(reg.sports_aimes || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const mois = (state.dash && state.dash.now ? state.dash.now : new Date()).getMonth();
+    const hiver = mois === 11 || mois <= 2;
+    const enSaison = (sp) => sp.saison === 'an' || (sp.saison === 'hiver') === hiver;
+    const puce = (nom, actif) => '<span class="chip' + (actif ? ' active' : '') + '" style="cursor:default;">' + esc(nom) + '</span>';
+    let contenu;
+    if (perso.length) {
+      contenu = '<div class="sports-aimes">' + perso.map((n) => puce(n, false)).join('') + '</div>';
+    } else {
+      const groupe = (titre, liste) => liste.length ? '<p class="sub-note" style="margin:6px 0 4px;">' + titre + '</p><div class="sports-aimes">' + liste.map((sp) => puce(sp.nom, enSaison(sp))).join('') + '</div>' : '';
+      contenu = groupe('Toute l\'année', SPORTS_AIMES.filter((sp) => sp.saison === 'an')) +
+        groupe('Hiver', SPORTS_AIMES.filter((sp) => sp.saison === 'hiver')) +
+        groupe('Belle saison', SPORTS_AIMES.filter((sp) => sp.saison === 'ete'));
+    }
+    return '<div class="card"><p class="card-label">Sports que j\'aime</p>' + contenu +
+      (perso.length ? '' : '<p class="sub-note" style="margin:8px 0 0;">En couleur : ceux de la saison.</p>') + '</div>';
+  }
+
   function renderMoiSub(id) {
     const v = state.vie;
     const item = MOI_ITEMS.find((x) => x.id === id) || MOI_ITEMS[0];
@@ -1701,6 +1728,7 @@
     } else if (id === 'sport') {
       const sp = v.sport;
       body =
+        renderSportsAimes() +
         '<div class="card">' +
           '<p class="card-label">Escalade cette semaine</p>' +
           '<p style="margin:0;">' + (sp.escaladeSemaine.length ? esc(sp.escaladeSemaine.join(', ')) + '.' : 'Pas encore cette semaine.') + ' Visé : ' + sp.objectifEscalade + ' fois par semaine, dont le dimanche.</p>' +

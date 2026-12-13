@@ -47,6 +47,40 @@
       return p;
     }).filter(function (p) { return p && p.length > 1; });
   }
+  const FRAC = { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3 };
+  const QTE_RE = /^\s*(\d+\s+\d\/\d|\d+\/\d+|\d+(?:[.,]\d+)?|[½¼¾⅓⅔])\s*(kg|g|ml|l|lb|oz|tasses?|t\.|c\.\s*à\s*(?:soupe|s\.|thé|t\.)|boîtes?|conserves?|gousses?|paquets?|bottes?|tranches?)?(?=[\s.,]|$)\.?/i;
+  /** Lit la quantité au début d'un morceau d'ingrédient (« 2 tasses de riz », « 500 g de tofu »). */
+  function lireQuantite(ligne) {
+    const m = QTE_RE.exec(String(ligne || ''));
+    if (!m) return null;
+    let t = m[1].trim(), n;
+    if (FRAC[t] != null) n = FRAC[t];
+    else if (/\s/.test(t)) { const q = t.split(/\s+/); const f = q[1].split('/'); n = Number(q[0]) + Number(f[0]) / Number(f[1]); }
+    else if (t.indexOf('/') !== -1) { const f = t.split('/'); n = Number(f[0]) / Number(f[1]); }
+    else n = Number(t.replace(',', '.'));
+    if (!isFinite(n) || !n) return null;
+    let u = (m[2] || '').toLowerCase().replace(/\s+/g, ' ');
+    u = u.replace(/^tasses?$|^t\.$/, 'tasse').replace(/^c\. ?à ?(soupe|s\.)$/, 'c. à soupe').replace(/^c\. ?à ?(thé|t\.)$/, 'c. à thé')
+      .replace(/^boîtes?$|^conserves?$/, 'boîte').replace(/^gousses?$/, 'gousse').replace(/^paquets?$/, 'paquet').replace(/^bottes?$/, 'botte').replace(/^tranches?$/, 'tranche');
+    return { n: n, u: u, long: m[0].length };
+  }
+  /** Une ligne devient des morceaux { nom, q } : la quantité seule (« 1 tasse ») s'attache au morceau d'avant. */
+  function morceaux(ligne) {
+    const out = [];
+    decouper(ligne).forEach(function (p) {
+      const q = lireQuantite(p);
+      let reste = q ? p.slice(q.long).replace(/^\s*(de\s+|d['’]\s*)/i, '').trim() : p;
+      if (!reste || /^(en |coupée?s?\b|hachée?s?\b|tranchée?s?\b|émincée?s?\b|râpée?s?\b)/i.test(reste)) {
+        if (q && out.length && !out[out.length - 1].q) out[out.length - 1].q = q;
+        return;
+      }
+      out.push({ nom: reste, q: q });
+    });
+    return out;
+  }
+  function joliNombre(n) { const r = Math.round(n * 100) / 100; return String(r).replace('.', ','); }
+  function pluriel(u, n) { if (!u || n <= 1 || /^(g|kg|ml|l|lb|oz|c\. à .*)$/.test(u)) return u; return u + 's'; }
+
   function cle(nom) {
     let s = sa(nom).replace(/['’]/g, ' ').replace(/vegetarien(ne)?s?|vegetales?|veg[eé]/g, 'vege').replace(/[^a-z0-9\- ]/g, ' ');
     const mots = s.split(/\s+/).filter(function (m) { return m && !VIDES[m]; }).map(function (m) {
@@ -95,7 +129,7 @@
     return lignes(raw, 'Repas').filter(function (r) { return str(r['Nom']); }).map(function (r) {
       const ingredients = listeTexte(r['Ingrédients']);
       const items = [];
-      ingredients.forEach(function (l) { decouper(l).forEach(function (n) { const k = cle(n); if (k && !estIgnore(k) && !items.some(function (x) { return x.cle === k; })) items.push({ nom: maj1(n), cle: k, base: estBase(k) }); }); });
+      ingredients.forEach(function (l) { morceaux(l).forEach(function (mc) { const k = cle(mc.nom); if (k && !estIgnore(k) && !items.some(function (x) { return x.cle === k; })) items.push({ nom: maj1(mc.nom), cle: k, base: estBase(k), q: mc.q }); }); });
       let original = null;
       try { original = str(r['Original']) ? JSON.parse(str(r['Original'])) : null; } catch (_) { original = null; }
       const src = str(r['Source']);
@@ -150,7 +184,7 @@
   const TEMPS = [{ id: '', t: 'Tous' }, { id: 'court', t: 'Moins de 20 min' }, { id: 'moyen', t: '20 à 40 min' }, { id: 'long', t: 'Plus de 40 min' }];
   const DIFF = [{ id: '', t: 'Toutes' }, { id: 'simple', t: 'Simple' }, { id: 'moyenne', t: 'Moyenne' }, { id: 'élaborée', t: 'Élaborée' }];
   const ETO = [{ id: '', t: 'Toutes' }, { id: '4', t: '4 et plus' }, { id: '3', t: '3 et plus' }, { id: '0', t: 'Pas notées' }];
-  const SOURCES = ['Mes recettes', 'Chef\'s Plate'];
+  const SOURCES = ['Mes recettes', 'Chef\'s Plate', 'Création IA'];
   /** Sources connues : les deux de base, puis celles déjà entrées dans les fiches (personnes, sites web). */
   function sourcesDe(recettes) {
     const l = SOURCES.slice();
@@ -161,6 +195,7 @@
     const d = sa(r.sourceDetail);
     if (d.indexOf('site') === 0 || /^https?:/.test(d)) return 'site';
     if (d.indexOf('personne') === 0) return 'personne';
+    if (d.indexOf('livre') === 0) return 'livre';
     return '';
   }
   function urlSource(r) {
@@ -412,7 +447,7 @@
       const avant = lireEpicerie(S.raw || {});
       const garde = mode === 'ajouter' ? avant : avant.filter(function (a) { return false && a; });
       let n = 0; avant.forEach(function (a) { const m = /EP-(\d+)/.exec(a.id); if (m) n = Math.max(n, Number(m[1])); });
-      const cles = garde.map(function (a) { return cle(a.article); });
+      const cles = garde.map(function (a) { return cle(String(a.article).replace(/\([^)]*\)/g, ' ')); });
       const lignesL = [ent].concat(garde.map(function (a) { return [a.id, a.article, a.rayon, a.magasin, a.coche ? 'oui' : 'non', a.nouveaute ? 'oui' : 'non', a.pour, a.prix]; }));
       articles.forEach(function (a) {
         if (cles.indexOf(a.cle) !== -1) return;
@@ -441,6 +476,21 @@
       return '<div class="chips cu-chips">' + options.map(function (o) {
         return '<button type="button" class="chip ' + (val === o.id ? 'active' : '') + '" data-cu-f="' + nom + '" data-v="' + e(o.id) + '">' + e(o.t) + '</button>';
       }).join('') + '</div>';
+    }
+
+    // Liste déroulante des origines : les trois de base, puis les sites web, les livres et les personnes déjà entrés.
+    function choixOrigine(recettes, val) {
+      const groupes = { site: [], livre: [], personne: [], autre: [] };
+      const vus = {};
+      recettes.forEach(function (r) {
+        if (!r.source || SOURCES.indexOf(r.source) !== -1 || vus[r.source]) return;
+        vus[r.source] = true;
+        (groupes[typeSource(r)] || groupes.autre).push(r.source);
+      });
+      const opt = function (v, t) { return '<option value="' + e(v) + '"' + (v === val ? ' selected' : '') + '>' + e(t || v) + '</option>'; };
+      const grp = function (titre, l) { return l.length ? '<optgroup label="' + titre + '">' + l.sort(function (a, b) { return a.localeCompare(b, 'fr'); }).map(function (x) { return opt(x); }).join('') + '</optgroup>' : ''; };
+      return '<select class="cu-origine" data-cu-fsel="source">' + opt('', 'Toutes les origines') + SOURCES.map(function (x) { return opt(x, x === 'Création IA' ? 'Création ou suggestion IA' : x); }).join('') +
+        grp('Sites web', groupes.site) + grp('Livres de recettes', groupes.livre) + grp('Personnes', groupes.personne) + grp('Autres', groupes.autre) + '</select>';
     }
 
     function vueOnglets() {
@@ -490,7 +540,7 @@
             '<p class="card-label">Difficulté</p>' + chips('diff', DIFF, f.diff) +
             '<p class="card-label">Temps</p>' + chips('temps', TEMPS, f.temps) +
             '<p class="card-label">Étoiles</p>' + chips('eto', ETO, f.eto) +
-            '<p class="card-label">Source</p>' + chips('source', [{ id: '', t: 'Toutes' }].concat(sourcesDe(d.recettes).map(function (s) { return { id: s, t: s }; })), f.source) +
+            '<p class="card-label">Origine</p>' + choixOrigine(d.recettes, f.source) +
             '<p class="card-label">Catégorie</p>' + chips('cat', [{ id: '', t: 'Toutes' }].concat(cats.map(function (c) { return { id: c, t: c }; })), f.cat) +
             '<p class="card-label">Ordre</p>' + chips('tri', TRIS, f.tri) +
             (nbActifs || f.tri ? '<div class="modal-actions"><button type="button" class="btn-ghost btn-small" data-cu-action="effacer-filtres">Tout effacer</button></div>' : '') +
@@ -551,15 +601,23 @@
         '</div>' +
 
         '<h3 class="section-title">Mes recettes choisies' + (d.sel.length ? ' (' + d.sel.length + ')' : '') + '</h3>' +
-        '<div class="card">' +
+        '<div class="cu-choisies">' +
           (d.sel.length ?
-            d.sel.map(function (r) {
+            '<div class="repas-grid">' + d.sel.map(function (r) {
               const autres = d.sel.filter(function (x) { return x !== r; });
               const com = autres.reduce(function (s, x) { return s.concat(enCommun(r, x).filter(function (k) { return s.indexOf(k) === -1; })); }, []);
-              return '<div class="list-item"><button type="button" class="item-text cu-lien" data-repas="' + e(r.id) + '"><span class="item-title">' + e(r.nom) + '</span>' +
-                '<span class="item-meta">' + e(metaLigne(r)) + (com.length ? ' · ' + com.length + ' ingrédient' + (com.length > 1 ? 's' : '') + ' en commun' : '') + '</span></button>' +
-                '<button type="button" class="btn-icon" data-cu-choisir="' + e(r.id) + '" aria-label="Retirer">' + ICO('fermer') + '</button></div>';
-            }).join('') +
+              return '<div class="repas-tile cu-tile">' +
+                '<button type="button" class="cu-tile-ouvrir" data-repas="' + e(r.id) + '">' +
+                  (r.photo ? '<span class="repas-photo" style="' + ctx.photoStyle(r.photo) + '"></span>' : '<span class="repas-photo repas-photo-vide">' + ICO('bol', 'ic-lg') + '</span>') +
+                  '<span class="repas-nom">' + e(r.nom) + '</span>' +
+                  '<span class="cu-meta">' + e(metaLigne(r)) + '</span>' +
+                  (r.etoiles ? '<span class="cu-meta">' + etoiles(r.etoiles) + '</span>' : '') +
+                  (com.length ? '<span class="cu-meta">' + com.length + ' ingrédient' + (com.length > 1 ? 's' : '') + ' en commun</span>' : '') +
+                  (r.version === 'modifiee' ? '<span class="repas-badge cu-badge-modif">ma version</span>' : '') +
+                '</button>' +
+                '<button type="button" class="cu-choisir" data-cu-choisir="' + e(r.id) + '" aria-pressed="true">' + ICO('fermer') + ' Retirer</button>' +
+              '</div>';
+            }).join('') + '</div>' +
             '<p class="sub-note">' + selU.length + ' ingrédients différents, dont ' + partages.length + ' servent à plus d\'une recette.</p>' +
             '<div class="modal-actions cu-actions">' +
               '<button type="button" class="btn-primary" data-cu-action="faire-liste">' + ICO('sac') + ' Faire la liste d\'épicerie</button>' +
@@ -743,7 +801,7 @@
         '<div class="card">' +
           '<p class="card-label">Ingrédients</p>' +
           (ingAff.length ? '<ul class="fiche-liste">' + ingAff.map(function (x) {
-            const k = decouper(x).map(cle);
+            const k = morceaux(x).map(function (mc) { return cle(mc.nom); });
             const dispo = k.length && k.every(function (c) { return gc.indexOf(c) !== -1 || estBase(c); }) && k.some(function (c) { return gc.indexOf(c) !== -1; });
             return '<li>' + e(x) + (dispo ? ' <span class="cu-maison">à la maison</span>' : '') + '</li>';
           }).join('') + '</ul>' : ctx.vide('Pas encore décrits.')) +
@@ -798,7 +856,7 @@
           '<div class="field"><label for="rep-por">Portions</label><input id="rep-por" type="number" min="1" step="1" value="' + (r.portions || 4) + '"></div>' +
           '<div class="field cu-pleine"><label for="rep-src">Source</label><select id="rep-src">' +
             sourcesDe(d.recettes).map(function (o) { return '<option value="' + e(o) + '"' + (o === r.source ? ' selected' : '') + '>' + e(o) + '</option>'; }).join('') +
-            '<option value="__site">Nouveau site web…</option><option value="__pers">Nouvelle personne…</option><option value="__autre">Autre source…</option>' +
+            '<option value="__site">Nouveau site web…</option><option value="__livre">Nouveau livre de recettes…</option><option value="__pers">Nouvelle personne…</option><option value="__autre">Autre source…</option>' +
           '</select></div>' +
           '<div id="rep-src-new" class="cu-pleine" hidden>' +
             '<div class="field"><label for="rep-src-nom" id="rep-src-nom-l">Nom</label><input id="rep-src-nom" type="text" maxlength="60"></div>' +
@@ -817,7 +875,7 @@
         const v = srcSel.value, nouv = v.indexOf('__') === 0;
         document.getElementById('rep-src-new').hidden = !nouv;
         document.getElementById('rep-src-url-f').hidden = v !== '__site';
-        document.getElementById('rep-src-nom-l').textContent = v === '__site' ? 'Nom du site (ex. Ricardo)' : v === '__pers' ? 'Nom de la personne' : 'Nom de la source';
+        document.getElementById('rep-src-nom-l').textContent = v === '__site' ? 'Nom du site (ex. Ricardo)' : v === '__livre' ? 'Titre du livre' : v === '__pers' ? 'Nom de la personne' : 'Nom de la source';
         if (nouv) document.getElementById('rep-src-nom').focus();
       };
       document.getElementById('rep-save').onclick = async function () {
@@ -827,7 +885,7 @@
           const nom = val('rep-src-nom').trim();
           if (!nom) { document.getElementById('rep-src-nom').focus(); ctx.showToast('Écris le nom de la source.'); return; }
           const url = val('rep-src-url').trim();
-          detail = source === '__site' ? 'Site web' + (/^https:\/\//i.test(url) ? ' : ' + url : (url ? ' : https://' + url.replace(/^http:\/\//i, '') : '')) : source === '__pers' ? 'Personne' : '';
+          detail = source === '__site' ? 'Site web' + (/^https:\/\//i.test(url) ? ' : ' + url : (url ? ' : https://' + url.replace(/^http:\/\//i, '') : '')) : source === '__pers' ? 'Personne' : source === '__livre' ? 'Livre' : '';
           source = nom;
         } else if (source !== r.source) {
           const autre = d.recettes.find(function (x) { return x.source === source; });
@@ -911,38 +969,116 @@
       };
     }
 
-    /* ------------------------------------------------------ liste : confirmation des bases */
+    /* ------------------------------------------------------ liste : ingrédients par recette */
+    /** Quantité d'un ingrédient dans une recette, si la ligne la donne. */
+    function quantiteDans(r, k) {
+      const it = r.items.find(function (x) { return x.cle === k; });
+      return it && it.q ? it.q : null;
+    }
+    /** Estimation de la quantité totale pour un ingrédient présent dans plusieurs recettes. */
+    function estimerQuantite(recs, k) {
+      const qs = recs.map(function (r) { return quantiteDans(r, k); });
+      const connues = qs.filter(Boolean);
+      if (!connues.length) return recs.length > 1 ? 'pour ' + recs.length + ' recettes' : '';
+      const parU = {};
+      connues.forEach(function (q) { parU[q.u] = (parU[q.u] || 0) + q.n; });
+      const txt = Object.keys(parU).map(function (u) { return joliNombre(parU[u]) + (u ? ' ' + pluriel(u, parU[u]) : ''); }).join(' + ');
+      const sans = qs.length - connues.length;
+      return '≈ ' + txt + (sans ? ' + ' + sans + ' sans quantité' : '');
+    }
+
     function ouvrirFaireListe() {
       const d = donnees();
       if (!d.sel.length) return;
-      const arts = fusionner(d.sel);
       const gc = d.gm.map(function (g) { return g.cle; });
-      const aVerifier = arts.filter(function (a) { return a.base || gc.indexOf(a.cle) !== -1; });
-      const aAcheter = arts.filter(function (a) { return aVerifier.indexOf(a) === -1; });
+      // État partagé par clé : coché = à acheter. Les bases et le garde-manger partent décochés.
+      const achat = {};
+      const nomDe = {};
+      d.sel.forEach(function (r) { r.items.forEach(function (it) {
+        if (achat[it.cle] == null) achat[it.cle] = !(it.base || gc.indexOf(it.cle) !== -1);
+        if (!nomDe[it.cle]) nomDe[it.cle] = it.nom;
+      }); });
+      const recDe = {};
+      d.sel.forEach(function (r) { r.items.forEach(function (it) { (recDe[it.cle] = recDe[it.cle] || []).push(r); }); });
+      const extras = [];
       const avant = lireEpicerie(S.raw || {}).filter(function (a) { return !a.coche; }).length;
-      ctx.openModal(
-        '<h3 style="margin:0 0 6px;">Faire la liste</h3>' +
-        '<p class="sub-note" style="margin:0 0 8px;">' + aAcheter.length + ' articles à acheter pour ' + d.sel.length + ' recettes.' + (aVerifier.length ? ' Déjà à la maison ? Coche ce que tu as.' : '') + '</p>' +
-        (aVerifier.length ? '<div class="cu-verif">' + aVerifier.map(function (a, i) {
-          return '<label class="cu-verif-l"><input type="checkbox" data-cu-ai="' + i + '" checked> ' + e(a.nom) + (gc.indexOf(a.cle) !== -1 ? ' <span class="muted">(garde-manger)</span>' : '') + '</label>';
-        }).join('') + '</div>' : '') +
-        (avant ? '<p class="sub-note">La liste actuelle a encore ' + avant + ' article' + (avant > 1 ? 's' : '') + ' pas coché' + (avant > 1 ? 's' : '') + '.</p>' : '') +
-        '<div class="modal-actions">' +
-          '<button type="button" class="btn-primary" id="cu-liste-remp">' + (avant ? 'Remplacer la liste' : 'Créer la liste') + '</button>' +
-          (avant ? '<button type="button" class="btn-secondary" id="cu-liste-ajout">Ajouter à la liste</button>' : '') +
-          '<button type="button" class="btn-ghost" id="mod-close">Annuler</button>' +
-        '</div>'
-      );
-      document.getElementById('mod-close').onclick = ctx.closeModal;
+
+      function ligneIng(it) {
+        const k = it.cle;
+        const n = recDe[k].length;
+        const note = gc.indexOf(k) !== -1 ? 'garde-manger' : it.base ? 'de base' : '';
+        return '<label class="cu-ing-l"><input type="checkbox" data-cu-ing-cle="' + e(k) + '"' + (achat[k] ? ' checked' : '') + '> ' +
+          '<span>' + e(it.nom) + (n > 1 ? ' <span class="cu-ing-comm">aussi dans ' + (n - 1) + ' autre' + (n > 2 ? 's' : '') + '</span>' : '') +
+          (note ? ' <span class="muted">(' + note + ')</span>' : '') + '</span></label>';
+      }
+      function compte() {
+        return Object.keys(achat).filter(function (k) { return achat[k]; }).length + extras.length;
+      }
+      function corps() {
+        return '<h3 style="margin:0 0 6px;">Faire la liste</h3>' +
+          '<p class="sub-note" style="margin:0 0 8px;">Décoche ce que tu ne veux pas acheter. Un ingrédient décoché l\'est dans toutes les recettes.</p>' +
+          d.sel.map(function (r) {
+            return '<div class="cu-ing-rec"><div class="cu-ing-titre">' + e(r.nom) + '</div>' +
+              (r.items.length ? r.items.map(ligneIng).join('') : '<p class="sub-note">Aucun ingrédient lu.</p>') + '</div>';
+          }).join('') +
+          '<div class="cu-ing-rec"><div class="cu-ing-titre">Autres articles</div>' +
+            extras.map(function (x, i) { return '<div class="cu-ing-l"><span>' + e(x.nom) + '</span> <button type="button" class="btn-ghost btn-mini" data-cu-extra-ret="' + i + '" aria-label="Retirer ' + e(x.nom) + '">' + ICO('fermer') + '</button></div>'; }).join('') +
+            '<form id="cu-extra-f" class="cu-extra"><input type="text" id="cu-extra-in" placeholder="Ex. : café, papier essuie-tout" autocomplete="off">' +
+            '<button type="submit" class="btn-secondary">Ajouter</button></form></div>' +
+          (avant ? '<p class="sub-note">La liste actuelle a encore ' + avant + ' article' + (avant > 1 ? 's' : '') + ' pas coché' + (avant > 1 ? 's' : '') + '.</p>' : '') +
+          '<div class="modal-actions">' +
+            '<button type="button" class="btn-primary" id="cu-liste-remp">' + (avant ? 'Remplacer la liste' : 'Créer la liste') + ' (' + compte() + ')</button>' +
+            (avant ? '<button type="button" class="btn-secondary" id="cu-liste-ajout">Ajouter à la liste</button>' : '') +
+            '<button type="button" class="btn-ghost" id="mod-close">Annuler</button>' +
+          '</div>';
+      }
+      function lier() {
+        document.getElementById('mod-close').onclick = ctx.closeModal;
+        document.querySelectorAll('[data-cu-ing-cle]').forEach(function (c) {
+          c.onchange = function () {
+            const k = c.getAttribute('data-cu-ing-cle');
+            achat[k] = c.checked;
+            document.querySelectorAll('[data-cu-ing-cle]').forEach(function (o) { if (o.getAttribute('data-cu-ing-cle') === k) o.checked = c.checked; });
+            const b = document.getElementById('cu-liste-remp');
+            if (b) b.textContent = (avant ? 'Remplacer la liste' : 'Créer la liste') + ' (' + compte() + ')';
+          };
+        });
+        document.querySelectorAll('[data-cu-extra-ret]').forEach(function (b) {
+          b.onclick = function () { extras.splice(Number(b.getAttribute('data-cu-extra-ret')), 1); redessiner(); };
+        });
+        document.getElementById('cu-extra-f').onsubmit = function (ev) {
+          ev.preventDefault();
+          const v = document.getElementById('cu-extra-in').value;
+          morceaux(v).forEach(function (mc) { const n = mc.nom;
+            const k = cle(n);
+            if (!k) return;
+            if (achat[k] != null) { achat[k] = true; return; }
+            if (!extras.some(function (x) { return x.cle === k; })) extras.push({ cle: k, nom: maj1(n), rayon: rayonDe(k), pour: [] });
+          });
+          redessiner();
+          const i = document.getElementById('cu-extra-in'); if (i) i.focus();
+        };
+        document.getElementById('cu-liste-remp').onclick = function () { go('remplacer'); };
+        const aj = document.getElementById('cu-liste-ajout');
+        if (aj) aj.onclick = function () { go('ajouter'); };
+      }
+      function redessiner() {
+        const box = document.querySelector('.cu-faire-liste');
+        if (box) { box.innerHTML = corps(); lier(); }
+      }
       const go = async function (mode) {
-        const manque = aVerifier.filter(function (a, i) { const c = document.querySelector('[data-cu-ai="' + i + '"]'); return c && !c.checked; });
+        const articles = Object.keys(achat).filter(function (k) { return achat[k]; }).map(function (k) {
+          const q = estimerQuantite(recDe[k], k);
+          return { cle: k, nom: nomDe[k] + (q && (recDe[k].length > 1 || q.indexOf('≈') === 0) ? ' (' + q + ')' : ''), rayon: rayonDe(k), pour: recDe[k].map(function (r) { return r.nom; }) };
+        }).concat(extras).sort(function (a, b) {
+          return ORDRE_RAYONS.indexOf(a.rayon) - ORDRE_RAYONS.indexOf(b.rayon) || a.nom.localeCompare(b.nom, 'fr');
+        });
         ctx.closeModal();
-        await ecrireListe(aAcheter.concat(manque), mode);
+        await ecrireListe(articles, mode);
         C.prix = null;
       };
-      document.getElementById('cu-liste-remp').onclick = function () { go('remplacer'); };
-      const aj = document.getElementById('cu-liste-ajout');
-      if (aj) aj.onclick = function () { go('ajouter'); };
+      ctx.openModal('<div class="cu-faire-liste">' + corps() + '</div>');
+      lier();
     }
 
     async function mettreAuPlan() {
@@ -1101,6 +1237,9 @@
         };
       }
       document.querySelectorAll('[data-cu-vue]').forEach(function (b) { b.onclick = function () { const v = b.getAttribute('data-cu-vue'); if (v !== C.vue && global.memoriserVue) global.memoriserVue(); C.vue = v; global.scrollTo(0, 0); ctx.render(); }; });
+      document.querySelectorAll('[data-cu-fsel]').forEach(function (b) {
+        b.onchange = function () { C.f[b.getAttribute('data-cu-fsel')] = b.value; ctx.render(); };
+      });
       document.querySelectorAll('[data-cu-f]').forEach(function (b) {
         b.onclick = function () { const k = b.getAttribute('data-cu-f'); const v = b.getAttribute('data-v'); C.f[k] = C.f[k] === v ? '' : v; ctx.render(); };
       });
