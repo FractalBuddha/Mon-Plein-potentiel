@@ -319,7 +319,7 @@
     const auj = iso(now);
     const centre = rows(raw, 'Centre').map(function (c) {
       return { id: str(c['ID']), date: str(c['Date']).slice(0, 10), debut: str(c['Début']), fin: str(c['Fin']),
-        titre: str(c['Activité']), prix: str(c['Prix']), notes: str(c['Notes']) };
+        titre: str(c['Activité']), prix: /^\d+(?:[.,]\d+)?$/.test(str(c['Prix'])) ? str(c['Prix']) + ' $' : str(c['Prix']), notes: str(c['Notes']) };
     }).filter(function (c) { return c.date && c.titre && c.date >= auj; })
       .sort(function (a, b) { return (a.date + a.debut).localeCompare(b.date + b.debut); })
       .map(function (c) { return Object.assign({ jour: jourNom(c.date) }, c); });

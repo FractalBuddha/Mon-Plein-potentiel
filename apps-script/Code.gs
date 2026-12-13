@@ -183,6 +183,8 @@ function normaliserCellule_(cell, entete, affiche, tz) {
 
 /** Toutes les lignes d'un onglet, normalisées. */
 function lireFeuille_(sh, tz) {
+  // Les dates d'un Sheet sont dans le fuseau de CE Sheet (le Sheet « Commun » peut avoir le sien).
+  try { tz = sh.getParent().getSpreadsheetTimeZone() || tz; } catch (_) { /* garde tz */ }
   const lastRow = sh.getLastRow();
   const lastCol = sh.getLastColumn();
   if (lastRow === 0 || lastCol === 0) return [];
