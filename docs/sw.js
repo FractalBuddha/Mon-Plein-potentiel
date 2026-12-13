@@ -15,6 +15,7 @@ const ASSETS = [
   './js/demo-data.js',
   './js/finance.js',
   './js/vie.js',
+  './js/voeux.js',
   './js/api.js',
   './js/cuisine.js',
   './js/app.js',

@@ -3,6 +3,7 @@
   const P = {
     soleil: '<path d="M3 17h18"/><path d="M7 17a5 5 0 0 1 10 0"/><path d="M12 6.5V8.5M5.2 10.2l1.4 1.4M18.8 10.2l-1.4 1.4M2.8 14h1.7M19.5 14h1.7"/><path d="M8 20.5h8"/>',
     orbite: '<ellipse cx="12" cy="12" rx="9" ry="4.2" transform="rotate(-24 12 12)"/><circle cx="12" cy="12" r="2.6"/><circle cx="19.4" cy="8.6" r="1.2" fill="currentColor" stroke="none"/>',
+    piece: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="8.2" stroke-width="0.6"/><path d="M12 5.6l1.1 2.1 1.3-.6-.5 2.7 2-1.3.5 1.2 1.4-.3-.6 2 .8.5-2.8 2.2.4 1-3.1-.5V17.8h-1v-3.2l-3.1.5.4-1-2.8-2.2.8-.5-.6-2 1.4.3.5-1.2 2 1.3-.5-2.7 1.3.6z"/>',
     balance: '<path d="M12 4v15M7 20h10M5 7h14"/><path d="M5 7l-2.5 6a2.5 2 0 0 0 5 0z"/><path d="M19 7l-2.5 6a2.5 2 0 0 0 5 0z"/><circle cx="12" cy="4" r="1"/>',
     pierres: '<ellipse cx="6" cy="18.5" rx="3.2" ry="1.6"/><ellipse cx="12.5" cy="13" rx="3" ry="1.5"/><ellipse cx="18" cy="7" rx="2.8" ry="1.4"/><path d="M18 3.2v1.2" />',
     pousse: '<path d="M12 21v-9"/><path d="M12 12c0-4 3-6.5 7-6.5 0 4-3 6.5-7 6.5z"/><path d="M12 14.5c0-3-2.4-5-5.5-5 0 3 2.4 5 5.5 5z"/><path d="M8 21h8"/>',

@@ -178,6 +178,7 @@
         type: str(d['Type']) || 'Personnelle', quoi: str(d['Quoi faire']), qui: str(d['Qui appeler']),
         numero: str(d['Numéro']), dire: str(d['Quoi dire']), etat: etat, relancer: relancer,
         source: str(d['Source']),
+        categorie: /financ/i.test(str(d['Type'])) ? 'Finances' : /achat/i.test(str(d['Type'])) ? 'Achat' : 'Perso',
         faisable: e === 'à faire' || e === 'a faire' || relanceDue,
         enAttente: e.indexOf('attente') !== -1 && !relanceDue,
         relanceDue: relanceDue,
@@ -196,7 +197,7 @@
   /* ---------- Agenda par domaine ---------- */
   const COULEURS_DEFAUT = {
     'Travail': '#3D7394', 'Finances': '#8C6A4A', 'Spiritualité': '#6E5B9A',
-    'Sport': '#3B7A57', 'Alimentation': '#B86B27', 'Démarches': '#5A6E65', 'Personnel': '#5A6E65', 'Gabriel': '#A0527D'
+    'Sport': '#3B7A57', 'Alimentation': '#B86B27', 'Démarches': '#5A6E65', 'Personnel': '#5A6E65', 'Gabriel': '#A0527D', 'Commun': '#C0703A'
   };
   function computeCalendriers(raw, agenda) {
     const map = {};

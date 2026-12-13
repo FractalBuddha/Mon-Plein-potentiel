@@ -451,6 +451,14 @@
           break;
         }
       }
+    } else if (action === 'ordonnerLignes') {
+      const rows = data[p.onglet] || [];
+      const h = rows[0] || [];
+      const cId = h.indexOf('ID'), cO = h.indexOf(p.colonne || 'Ordre');
+      if (cId !== -1 && cO !== -1) for (let i = 1; i < rows.length; i++) {
+        const k = String(rows[i][cId]);
+        if (Object.prototype.hasOwnProperty.call(p.ordres, k)) rows[i][cO] = p.ordres[k];
+      }
     } else if (action === 'remplacerOnglet') {
       data[p.onglet] = p.lignes;
     } else if (action === 'promotePensee') {
@@ -573,6 +581,7 @@
     dbDoc: dbDoc,
     dictee: dictee,
     listerEvenements: listerEvenements,
+    docsFinance: async function (archiver, ids) { const j = await appelPost({ action: 'docsFinance', archiver: !!archiver, ids: ids || [] }); return j.result || {}; },
     creerEvenement: creerEvenement,
     modifierEvenement: modifierEvenement
   };

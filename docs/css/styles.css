@@ -1198,3 +1198,9 @@ body.modal-ouverte { overflow: hidden; }
 .meteo-cote .meteo-temps { margin: 2px 0 0; gap: 10px; flex-wrap: wrap; }
 .meteo-cote .meteo-t { gap: 4px; }
 .actions-pliees { margin-top: 4px; }
+.poignee { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 28px; min-height: 44px; margin-right: 4px; color: var(--text-muted); font-size: 1.1rem; letter-spacing: -3px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.demarche.en-glisse { opacity: 0.75; background: var(--surface-2, rgba(255,255,255,0.06)); box-shadow: 0 4px 14px rgba(0,0,0,0.25); }
+.demarche.en-glisse .poignee { cursor: grabbing; }
+.liste-voeux { margin: 0; padding-left: 22px; }
+.liste-voeux li { margin: 0 0 8px; line-height: 1.4; }
+.liste-voeux .muted { display: block; font-size: 0.85rem; }

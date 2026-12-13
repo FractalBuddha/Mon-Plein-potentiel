@@ -48,7 +48,7 @@
   const TABS = [
     { id: 'aujourdhui', icon: ICO('soleil'), label: 'Aujourd\'hui' },
     { id: 'agenda', icon: ICO('orbite'), label: 'Agenda' },
-    { id: 'finances', icon: ICO('balance'), label: 'Finances' },
+    { id: 'finances', icon: ICO('piece'), label: 'Finances' },
     { id: 'demarches', icon: ICO('pierres'), label: 'Démarches' },
     { id: 'moi', icon: ICO('pousse'), label: 'Moi' }
   ];
@@ -232,9 +232,9 @@
   const pileVues = [];
   function vueCourante() {
     return { section: state.section, budgetTab: state.budgetTab, moiTab: state.moiTab || '', repasOuvert: state.repasOuvert || '',
-      cuVue: (state.cuisine && state.cuisine.vue) || '' };
+      cuVue: (state.cuisine && state.cuisine.vue) || '', spiTab: state.spiTab || 'pratique' };
   }
-  function memeVue(a, b) { return a.section === b.section && a.budgetTab === b.budgetTab && a.moiTab === b.moiTab && a.repasOuvert === b.repasOuvert && a.cuVue === b.cuVue; }
+  function memeVue(a, b) { return a.section === b.section && a.budgetTab === b.budgetTab && a.moiTab === b.moiTab && a.repasOuvert === b.repasOuvert && a.cuVue === b.cuVue && (a.spiTab || 'pratique') === (b.spiTab || 'pratique'); }
   function memoriserVue() {
     const v = vueCourante();
     if (!pileVues.length || !memeVue(pileVues[pileVues.length - 1], v)) pileVues.push(v);
@@ -249,6 +249,7 @@
   function restaurerVue(v) {
     state.section = v.section; state.budgetTab = v.budgetTab; state.moiTab = v.moiTab; state.repasOuvert = v.repasOuvert;
     if (state.cuisine && v.cuVue) state.cuisine.vue = v.cuVue;
+    if (v.spiTab) state.spiTab = v.spiTab;
     ecrireHash();
     window.scrollTo(0, 0);
     render();
@@ -703,6 +704,7 @@
   function renderBudgetSection() {
     const tabs = [
       { id: 'apercu', label: 'Le mois' },
+      { id: 'afaire', label: 'À faire' },
       { id: 'budget', label: 'Enveloppes' },
       { id: 'fixes', label: 'Fixes' },
       { id: 'historique', label: 'Historique' },
@@ -719,12 +721,13 @@
     else if (state.budgetTab === 'commun') body = renderCommun();
     else if (state.budgetTab === 'dettes') body = renderDettes();
     else if (state.budgetTab === 'longterme') body = renderLongTerme();
+    else if (state.budgetTab === 'afaire') body = renderListeDemarches((m) => m.categorie === 'Finances', 'Finances');
 
     return (
       '<header class="topbar">' +
         '<div class="topbar-row">' +
           '<h2 class="topbar-title topbar-title-left">Finances</h2>' +
-          '<div class="header-icons">' + talkIcon() + '</div>' +
+          '<div class="header-icons"><button class="btn-icon" type="button" data-action="docs-finance" aria-label="Actualiser les documents" title="Nouveaux documents : factures, paies, relevés">' + ICO('actualiser') + '</button>' + talkIcon() + '</div>' +
         '</div>' +
         '<div class="subtabs subtabs-grille">' +
           tabs.map((t) =>
@@ -1230,7 +1233,7 @@
     }
 
     // Tous les filtres visibles d'un coup (grille, sans défilement horizontal), dans un ordre réfléchi.
-    const ORDRE_CAL = ['Personnel', 'Gabriel', 'Travail', 'Spiritualité', 'Centre', 'Finances', 'Sport', 'Alimentation'];
+    const ORDRE_CAL = ['Personnel', 'Commun', 'Gabriel', 'Travail', 'Spiritualité', 'Centre', 'Sport', 'Finances', 'Alimentation'];
     const cals = state.vie.calendriers.slice();
     if (centreItems.length) cals.push({ domaine: 'Centre', couleur: '#6E5B9A' });
     cals.sort((a, b) => {
@@ -1273,13 +1276,14 @@
   }
 
   /* ---- 4. DÉMARCHES ---- */
-  function renderDemarcheCard(m) {
+  function renderDemarcheCard(m, triable) {
     const open = state.demarcheOuverte === m.id;
     return (
       '<div class="list-item list-item-clickable demarche" data-demarche="' + esc(m.id) + '">' +
+        (triable ? '<span class="poignee" data-glisser="' + esc(m.id) + '" role="button" aria-label="Glisser pour changer la priorité" title="Glisser pour changer la priorité">⋮⋮</span>' : '') +
         '<div class="item-text" style="flex:1;">' +
           '<div class="item-title">' + esc(m.titre) + '</div>' +
-          '<div class="item-meta">' + esc(m.type) +
+          '<div class="item-meta">' + esc(m.categorie || m.type) +
             (m.enAttente && m.relancer ? ' · en attente, relancer à partir du ' + esc(formatDateShort(m.relancer)) : '') +
             (m.relanceDue ? ' · le délai est passé, on peut relancer' : '') +
           '</div>' +
@@ -1293,6 +1297,7 @@
                   ? '<div class="next-action-row">' +
                       '<button type="button" class="btn-primary btn-small" data-demarche-etat="Fait" data-id="' + esc(m.id) + '">C\'est fait</button>' +
                       (!m.enAttente ? '<button type="button" class="btn-secondary btn-small" data-demarche-etat="En attente" data-id="' + esc(m.id) + '">En attente (relancer dans 7 jours)</button>' : '') +
+                      '<button type="button" class="btn-ghost btn-small" data-demarche-modif="' + esc(m.id) + '">' + ICO('crayon') + ' Modifier</button>' +
                     '</div>'
                   : '<button type="button" class="btn-secondary btn-small" data-demarche-etat="À faire" data-id="' + esc(m.id) + '">↩ Remettre à faire</button>') +
               '</div>'
@@ -1302,33 +1307,153 @@
     );
   }
 
-  function renderDemarchesSection() {
+  // Liste de démarches (Démarches et Finances > À faire) : faisables triables par glisser-déposer, puis en attente et faites.
+  function renderListeDemarches(keep, categorieAjout) {
     const dm = state.vie.demarches;
-    const f = state.demarchesFiltre;
-    const keep = (m) => f === 'toutes' || (f === 'financieres' ? m.type.toLowerCase().indexOf('financ') !== -1 : m.type.toLowerCase().indexOf('financ') === -1);
     const faisables = dm.faisables.filter(keep);
     const attente = dm.enAttente.filter(keep);
     const faites = dm.faites.filter(keep);
+    return '<div class="next-action-row" style="margin:10px 0;"><button type="button" class="btn-primary btn-small" data-action="ajouter-demarche" data-categorie="' + esc(categorieAjout || '') + '">＋ Ajouter</button>' +
+        (faisables.length > 1 ? '<span class="sub-note" style="margin:0;">Glisse ⋮⋮ pour changer la priorité.</span>' : '') + '</div>' +
+      '<h3 class="section-title">Faisables maintenant</h3>' +
+      '<div class="card liste-triable">' + (faisables.length ? faisables.map((m) => renderDemarcheCard(m, faisables.length > 1)).join('') : '<p class="muted" style="margin:0;">Rien à faire pour l\'instant.</p>') + '</div>' +
+      (attente.length
+        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-attente"><span>En attente (' + attente.length + ')</span><span>' + (state.showAttente ? '▾' : '▸') + '</span></button>' +
+            (state.showAttente ? '<div class="accordion-body">' + attente.map((m) => renderDemarcheCard(m)).join('') + '</div>' : '') + '</div>'
+        : '') +
+      (faites.length
+        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-faites"><span>Faites (' + faites.length + ')</span><span>' + (state.showFaites ? '▾' : '▸') + '</span></button>' +
+            (state.showFaites ? '<div class="accordion-body">' + faites.map((m) => renderDemarcheCard(m)).join('') + '</div>' : '') + '</div>'
+        : '') +
+      '<p class="sub-note">Une étape en attente ne revient ici qu\'une fois le délai passé.</p>';
+  }
+
+  function renderDemarchesSection() {
+    const f = ['Perso', 'Finances', 'Achat'].indexOf(state.demarchesFiltre) !== -1 ? state.demarchesFiltre : 'toutes';
+    const keep = (m) => f === 'toutes' || m.categorie === f;
     return (
       pageHeader('Démarches') +
       renderDemoBanner() +
       '<div class="chips">' +
-        [['toutes', 'Toutes'], ['financieres', 'Financières'], ['personnelles', 'Personnelles']].map((c) =>
+        [['toutes', 'Toutes'], ['Perso', 'Perso'], ['Finances', 'Finances'], ['Achat', 'Achat']].map((c) =>
           '<button type="button" class="chip ' + (f === c[0] ? 'active' : '') + '" data-dem-filtre="' + c[0] + '">' + c[1] + '</button>'
         ).join('') +
       '</div>' +
-      '<h3 class="section-title">Faisables maintenant</h3>' +
-      '<div class="card">' + (faisables.length ? faisables.map(renderDemarcheCard).join('') : '<p class="muted" style="margin:0;">Rien à faire pour l\'instant.</p>') + '</div>' +
-      (attente.length
-        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-attente"><span>En attente (' + attente.length + ')</span><span>' + (state.showAttente ? '▾' : '▸') + '</span></button>' +
-            (state.showAttente ? '<div class="accordion-body">' + attente.map(renderDemarcheCard).join('') + '</div>' : '') + '</div>'
-        : '') +
-      (faites.length
-        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-faites"><span>Faites (' + faites.length + ')</span><span>' + (state.showFaites ? '▾' : '▸') + '</span></button>' +
-            (state.showFaites ? '<div class="accordion-body">' + faites.map(renderDemarcheCard).join('') + '</div>' : '') + '</div>'
-        : '') +
-      '<p class="sub-note">Une étape en attente ne revient ici qu\'une fois le délai passé.</p>'
+      renderListeDemarches(keep, f === 'toutes' ? 'Perso' : f)
     );
+  }
+
+  // Finances > Actualiser : liste les nouveaux documents des dossiers Factures, Paies et Relevés (jamais le sous-dossier Archive),
+  // prépare la demande à Claude, puis range les documents lus dans Archive.
+  async function ouvrirDocsFinance() {
+    if (!Api.isLive()) { showToast('Disponible une fois branché à ton Google Sheet.'); return; }
+    openModal('<h3 style="margin:0 0 10px;">Nouveaux documents</h3><p class="muted" style="margin:0;">Je regarde les dossiers Factures, Paies et Relevés…</p>');
+    let r;
+    try { r = await Api.docsFinance(false); }
+    catch (err) {
+      const msg = String((err && err.message) || '');
+      openModal('<h3 style="margin:0 0 10px;">Nouveaux documents</h3><p style="margin:0 0 10px;">' +
+        (/non autoris|inconnue/i.test(msg) ? 'Le script Google doit d\'abord être mis à jour (Gérer les déploiements, Nouvelle version).' : 'Les dossiers ne répondent pas : ' + esc(msg)) + '</p>' +
+        '<div class="modal-actions"><button type="button" class="btn-ghost" id="mod-close">Fermer</button></div>');
+      document.getElementById('mod-close').onclick = closeModal;
+      return;
+    }
+    const docs = r.documents || [];
+    const parDossier = {};
+    docs.forEach((d) => { (parDossier[d.dossier] = parDossier[d.dossier] || []).push(d); });
+    const demande = 'Actualise mes finances : lis les nouveaux documents des dossiers Factures, Paies et Relevés bancaires (pas le sous-dossier Archive) et inscris-les dans mon Google Sheet Mon plein potentiel. Documents : ' +
+      docs.map((d) => d.dossier + ' / ' + d.nom).join(' ; ') + '.';
+    const reg = state.dash.reglages || {};
+    const lien = reg.lien_claude && reg.lien_claude.indexOf('/projects') === -1 ? reg.lien_claude : 'https://claude.ai/new';
+    openModal('<h3 style="margin:0 0 10px;">Nouveaux documents</h3>' +
+      (docs.length
+        ? Object.keys(parDossier).map((k) => '<p class="card-label" style="margin:8px 0 2px;">' + esc(k) + '</p>' +
+            parDossier[k].map((d) => '<p style="margin:0;">' + esc(d.nom) + (d.date ? ' <span class="muted">· ' + esc(formatDateShort(d.date)) + '</span>' : '') + '</p>').join('')).join('') +
+          '<p class="sub-note" style="margin:12px 0 6px;">1. Je copie la demande et j\'ouvre Claude : colle-la pour qu\'il lise ces documents.</p>' +
+          '<p class="sub-note" style="margin:0 0 10px;">2. Quand Claude a fini, range-les dans Archive : ils ne seront plus relus.</p>' +
+          '<div class="modal-actions" style="flex-wrap:wrap;"><button type="button" class="btn-primary" id="df-claude">Copier et ouvrir Claude</button>' +
+          '<button type="button" class="btn-secondary" id="df-archiver">Ranger dans Archive</button>' +
+          '<button type="button" class="btn-ghost" id="mod-close">Fermer</button></div>'
+        : '<p style="margin:0 0 10px;">Aucun nouveau document. Tout ce qui a été lu est déjà dans Archive.</p>' +
+          '<div class="modal-actions"><button type="button" class="btn-ghost" id="mod-close">Fermer</button></div>'));
+    document.getElementById('mod-close').onclick = closeModal;
+    const bc = document.getElementById('df-claude');
+    if (bc) bc.onclick = async () => {
+      try { await navigator.clipboard.writeText(demande); showToast('Demande copiée'); } catch (_) { showToast('Copie impossible : écris « Actualise mes finances » à Claude'); }
+      window.open(lien, '_blank', 'noopener');
+    };
+    const ba = document.getElementById('df-archiver');
+    if (ba) ba.onclick = async () => {
+      ba.disabled = true;
+      try {
+        const res = await Api.docsFinance(true, docs.map((d) => d.id));
+        closeModal();
+        showToast('✓ ' + (res.archives || 0) + ' document' + ((res.archives || 0) > 1 ? 's' : '') + ' rangé' + ((res.archives || 0) > 1 ? 's' : '') + ' dans Archive');
+      } catch (err) { ba.disabled = false; showToast('Échec : ' + ((err && err.message) || 'réessaie')); }
+    };
+  }
+
+  const TYPE_DE_CATEGORIE = { Perso: 'Personnelle', Finances: 'Financière', Achat: 'Achat' };
+  function openDemarcheModal(id, categorie) {
+    const m = id ? state.vie.demarches.toutes.find((x) => x.id === id) : null;
+    const cat = m ? m.categorie : (categorie || 'Perso');
+    const champ = (cle, label, val, long) => '<div class="field"><label for="dm-' + cle + '">' + label + '</label>' +
+      (long ? '<textarea id="dm-' + cle + '" rows="3" maxlength="2000">' + esc(val || '') + '</textarea>' : '<input id="dm-' + cle + '" type="text" maxlength="300" value="' + esc(val || '') + '">') + '</div>';
+    openModal('<h3 style="margin:0 0 10px;">' + (m ? 'Modifier la démarche' : 'Ajouter une démarche') + '</h3>' +
+      champ('titre', 'Quoi', m && m.titre) +
+      '<div class="field"><label for="dm-cat">Catégorie</label><select id="dm-cat">' + ['Perso', 'Finances', 'Achat'].map((c) => '<option' + (c === cat ? ' selected' : '') + '>' + c + '</option>').join('') + '</select></div>' +
+      champ('quoi', 'Détail (facultatif)', m && m.quoi, true) +
+      champ('qui', 'Qui joindre (facultatif)', m && m.qui) +
+      champ('num', 'Numéro (facultatif)', m && m.numero) +
+      (m ? '' : '<label class="sub-note" style="display:flex;gap:8px;align-items:center;margin:0 0 10px;"><input id="dm-premier" type="checkbox"> La mettre en premier</label>') +
+      '<div class="modal-actions"><button type="button" class="btn-primary" id="dm-save">Enregistrer</button><button type="button" class="btn-ghost" id="mod-close">Annuler</button></div>');
+    document.getElementById('mod-close').onclick = closeModal;
+    document.getElementById('dm-save').onclick = () => {
+      const v = (k) => document.getElementById('dm-' + k).value.trim();
+      if (!v('titre')) { showToast('Écris la démarche'); return; }
+      const valeurs = { 'Titre': v('titre'), 'Type': TYPE_DE_CATEGORIE[v('cat')] || 'Personnelle', 'Quoi faire': v('quoi'), 'Qui appeler': v('qui'), 'Numéro': v('num') };
+      const premier = document.getElementById('dm-premier') && document.getElementById('dm-premier').checked;
+      closeModal();
+      if (m) { runMutation('majLigne', { onglet: 'Démarches', id: m.id, valeurs: valeurs }, 'Démarche modifiée'); return; }
+      const ordres = state.vie.demarches.toutes.map((x) => x.ordre).filter((x) => x < 999);
+      const ordre = ordres.length ? (premier ? Math.min.apply(null, ordres) - 1 : Math.max.apply(null, ordres) + 1) : 1;
+      runMutation('ajouterLigne', { onglet: 'Démarches', entetes: ['ID', 'Ordre', 'Titre', 'Type', 'Quoi faire', 'Qui appeler', 'Numéro', 'Quoi dire', 'État', 'Relancer le', 'Source'],
+        valeurs: Object.assign({ 'ID': 'DM-' + Date.now(), 'Ordre': ordre, 'État': 'À faire', 'Source': 'Ajoutée dans l\'app' }, valeurs) }, 'Démarche ajoutée');
+    };
+  }
+
+  // Glisser-déposer : on tient la poignée ⋮⋮, on déplace la ligne, et l'ordre est enregistré au relâchement.
+  function lierGlisser() {
+    document.querySelectorAll('[data-glisser]').forEach((poignee) => {
+      poignee.onpointerdown = (e) => {
+        e.preventDefault();
+        const ligne = poignee.closest('[data-demarche]');
+        const liste = ligne && ligne.parentElement;
+        if (!liste) return;
+        const avant = Array.from(liste.querySelectorAll(':scope > [data-demarche]')).map((x) => x.getAttribute('data-demarche'));
+        ligne.classList.add('en-glisse');
+        try { poignee.setPointerCapture(e.pointerId); } catch (_) {}
+        poignee.onpointermove = (ev) => {
+          const autres = Array.from(liste.querySelectorAll(':scope > [data-demarche]')).filter((x) => x !== ligne);
+          const cible = autres.find((x) => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+          if (cible) { if (cible !== ligne.nextElementSibling) liste.insertBefore(ligne, cible); }
+          else if (liste.lastElementChild !== ligne) liste.appendChild(ligne);
+        };
+        const fin = () => {
+          poignee.onpointermove = null; poignee.onpointerup = null; poignee.onpointercancel = null;
+          ligne.classList.remove('en-glisse');
+          const apres = Array.from(liste.querySelectorAll(':scope > [data-demarche]')).map((x) => x.getAttribute('data-demarche'));
+          if (apres.join('|') === avant.join('|')) return;
+          // On réutilise les mêmes numéros d'ordre, redistribués dans le nouvel ordre.
+          const parId = {}; state.vie.demarches.toutes.forEach((x) => { parId[x.id] = x.ordre; });
+          const places = avant.map((id) => parId[id]).sort((a, b) => a - b);
+          for (let i = 1; i < places.length; i++) if (places[i] <= places[i - 1]) places[i] = places[i - 1] + 1;
+          const ordres = {}; apres.forEach((id, i) => { ordres[id] = places[i]; });
+          runMutation('ordonnerLignes', { onglet: 'Démarches', colonne: 'Ordre', ordres: ordres }, 'Priorités enregistrées');
+        };
+        poignee.onpointerup = fin; poignee.onpointercancel = fin;
+      };
+    });
   }
 
   /* ---- 5. MOI ---- */
@@ -1525,7 +1650,25 @@
           '<button type="button" class="btn-ghost btn-mini" data-obj-retirer="' + esc(o.id) + '" aria-label="Enlever">' + ICO('fermer') + '</button></div>';
       };
       const quot = objs.filter((o) => o.type === 'Quotidien'), glob = objs.filter((o) => o.type !== 'Quotidien');
-      body =
+      const sousOnglets = '<div class="subtabs" style="margin:0 0 12px;">' +
+        [['pratique', 'Pratique'], ['voeux', 'Vœux et engagements']].map((t) =>
+          '<button type="button" class="subtab ' + ((state.spiTab || 'pratique') === t[0] ? 'active' : '') + '" data-spi-tab="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>';
+      if (state.spiTab === 'voeux' && window.VOEUX) {
+        const vx = window.VOEUX.lire(state.raw);
+        body = sousOnglets + window.VOEUX.CATEGORIES.map((c) => {
+          const items = vx.filter((x) => x.categorie === c.id);
+          const ouvert = state.voeuOuvert === c.id;
+          return '<div class="card"><button class="accordion-btn" type="button" data-voeu-cat="' + esc(c.id) + '"><span>' + esc(c.titre) + (items.length ? ' (' + items.length + ')' : '') + '</span><span>' + (ouvert ? '▾' : '▸') + '</span></button>' +
+            (ouvert
+              ? '<div class="accordion-body"><p class="sub-note" style="margin:0 0 8px;">' + esc(c.intro) + '</p>' +
+                  (items.length
+                    ? '<ol class="liste-voeux">' + items.map((x) => '<li><span>' + esc(x.texte) + '</span>' + (x.detail ? ' <span class="muted">' + esc(x.detail) + '</span>' : '') + '</li>').join('') + '</ol>'
+                    : vide('Rien encore : envoie-moi ta documentation et je les ajoute.')) +
+                '</div>'
+              : '') + '</div>';
+        }).join('') +
+        '<p class="sub-note">Résumés en mots simples, à vérifier dans les livres de Guéshé Kelsang Gyatso (Le Chemin joyeux de bonne fortune, Le Vœu de bodhisattva). Les questions de tradition se posent à un enseignant du centre.</p>';
+      } else body = sousOnglets +
         '<h3 class="section-title">Objectifs du jour</h3>' +
         '<div class="card">' + (quot.length ? quot.map(ligneObj).join('') : vide('Aucun objectif quotidien pour l\'instant.')) +
           '<p class="sub-note" style="margin:8px 0 0;">Les cases se décochent d\'elles-mêmes chaque matin.</p></div>' +
@@ -1917,7 +2060,7 @@
         const evs = await Api.listerEvenements(calId, debut, fin);
         evs.forEach((ev) => {
           if (!ev || !ev.id || ev.status === 'cancelled') return;
-          if (ev.eventType === 'birthday') return; // les anniversaires du profil Google n'ont pas leur place ici
+          if (ev.eventType === 'birthday' || /^joyeux anniversaire/i.test(String(ev.summary || ''))) return; // ta fête (profil Google) n'a pas sa place ici
           const id = 'GA-' + ev.id;
           if (vus[id]) return; vus[id] = true;
           const desc = String(ev.description || '').replace(/<[^>]+>/g, ' ');
@@ -2177,17 +2320,31 @@
     document.querySelectorAll('[data-agenda-dom]').forEach((el) => {
       el.onclick = () => { state.agendaDomaine = el.getAttribute('data-agenda-dom'); render(); };
     });
+    document.querySelectorAll('[data-spi-tab]').forEach((el) => {
+      el.onclick = () => { const t = el.getAttribute('data-spi-tab'); if (t !== (state.spiTab || 'pratique')) { memoriserVue(); state.spiTab = t; render(); } };
+    });
+    document.querySelectorAll('[data-voeu-cat]').forEach((el) => {
+      el.onclick = () => { const c = el.getAttribute('data-voeu-cat'); state.voeuOuvert = state.voeuOuvert === c ? '' : c; render(); };
+    });
     document.querySelectorAll('[data-dem-filtre]').forEach((el) => {
       el.onclick = () => { state.demarchesFiltre = el.getAttribute('data-dem-filtre'); render(); };
     });
     document.querySelectorAll('[data-demarche]').forEach((el) => {
       el.onclick = (e) => {
-        if (e.target.closest('button, a')) return;
+        if (e.target.closest('button, a, [data-glisser]')) return;
         const id = el.getAttribute('data-demarche');
         state.demarcheOuverte = state.demarcheOuverte === id ? '' : id;
         render();
       };
     });
+    document.querySelectorAll('[data-action="docs-finance"]').forEach((el) => { el.onclick = () => ouvrirDocsFinance(); });
+    document.querySelectorAll('[data-action="ajouter-demarche"]').forEach((el) => {
+      el.onclick = () => openDemarcheModal('', el.getAttribute('data-categorie'));
+    });
+    document.querySelectorAll('[data-demarche-modif]').forEach((el) => {
+      el.onclick = () => openDemarcheModal(el.getAttribute('data-demarche-modif'));
+    });
+    lierGlisser();
     document.querySelectorAll('[data-demarche-etat]').forEach((el) => {
       el.onclick = () => {
         const etat = el.getAttribute('data-demarche-etat');

@@ -142,6 +142,8 @@ function doPost(e) {
       case 'addDette':
         result = addDette_(body.personne, body.sens, body.montant, body.note);
         break;
+      case 'docsFinance':
+        return jsonResponse_({ ok: true, result: docsFinance_(body.archiver, body.ids) });
       case 'setVueGenerale':
         result = setVueGenerale_(body.id, body.montrer);
         break;
@@ -376,7 +378,7 @@ function listerEvenements_(cal, debut, fin) {
     const r = Calendar.Events.list(calId, opts);
     (r.items || []).forEach(function (ev) {
       out.push({ id: ev.id, status: ev.status, summary: ev.summary || '', description: ev.description || '',
-        start: ev.start || {}, end: ev.end || {} });
+        start: ev.start || {}, end: ev.end || {}, eventType: ev.eventType || '' });
     });
     page = r.nextPageToken;
     if (!page) break;
@@ -1076,7 +1078,7 @@ function initialiserModele() {
     { name: 'Dettes', color: '#9A6B4F', headers: ['ID', 'Date', 'Personne', 'Sens', 'Montant', 'État', 'Note'], rows: [] },
     { name: 'Démarches', color: '#5A6E65', headers: ['ID', 'Ordre', 'Titre', 'Type', 'Quoi faire', 'Qui appeler', 'Numéro', 'Quoi dire', 'État', 'Relancer le', 'Source'], rows: [] },
     { name: 'Calendriers', color: '#3B7A9E', headers: ['Domaine', 'Couleur', 'ID calendrier'],
-      rows: [['Travail', '#3D7394', ''], ['Finances', '#8C6A4A', ''], ['Spiritualité', '#6E5B9A', ''], ['Sport', '#3B7A57', ''], ['Alimentation', '#B86B27', ''], ['Personnel', '#5A6E65', 'principal']] },
+      rows: [['Travail', '#3D7394', ''], ['Spiritualité', '#6E5B9A', ''], ['Sport', '#3B7A57', ''], ['Personnel', '#5A6E65', 'principal'], ['Commun', '#C0703A', '']] },
     { name: 'Météo', color: '#3D7394', headers: ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher', 'Matin', 'Soir'], rows: [] },
     { name: 'Méditations', color: '#6E5B9A', headers: ['Date', 'Minutes', 'Version', 'Notes'], rows: [] },
     { name: 'Citations', color: '#6E5B9A', headers: ['ID', 'Texte', 'Livre', 'Chapitre', 'Page', 'ID Drive', 'Section', 'Choisie le', 'Pourquoi'], rows: [] },
@@ -1308,6 +1310,75 @@ function preparerDemain() {
 }
 
 /**
+ * Dossiers de documents financiers : Factures (Réglages : dossier_factures), et à côté de lui les dossiers
+ * Paies et Relevés (ou les Réglages dossier_paies et dossier_releves s'ils sont remplis).
+ * Seuls les fichiers posés directement dans ces dossiers comptent : le sous-dossier Archive n'est jamais lu.
+ */
+function dossiersFinance_() {
+  const out = [];
+  const idF = String(getReglageValue_('dossier_factures') || '').trim();
+  const idP = String(getReglageValue_('dossier_paies') || '').trim();
+  const idR = String(getReglageValue_('dossier_releves') || '').trim();
+  let fact = null;
+  if (idF) { fact = DriveApp.getFolderById(idF); out.push({ nom: 'Factures', dossier: fact }); }
+  if (idP) out.push({ nom: 'Paies', dossier: DriveApp.getFolderById(idP) });
+  if (idR) out.push({ nom: 'Relevés', dossier: DriveApp.getFolderById(idR) });
+  if (fact && (!idP || !idR)) {
+    const parents = fact.getParents();
+    if (parents.hasNext()) {
+      const it = parents.next().getFolders();
+      while (it.hasNext()) {
+        const d = it.next(), n = d.getName();
+        if (!idP && /^paies?$/i.test(n.trim())) out.push({ nom: 'Paies', dossier: d });
+        if (!idR && /^relev/i.test(n.trim())) out.push({ nom: 'Relevés', dossier: d });
+      }
+    }
+  }
+  return out;
+}
+
+/** Liste les nouveaux documents financiers, ou (archiver) range ceux de la liste dans le sous-dossier Archive. */
+function docsFinance_(archiver, ids) {
+  const tz = Session.getScriptTimeZone();
+  const voulus = {};
+  (ids || []).forEach(function (id) { voulus[String(id)] = true; });
+  const documents = [];
+  let archives = 0;
+  dossiersFinance_().forEach(function (x) {
+    let archive = null;
+    const it = x.dossier.getFiles();
+    while (it.hasNext()) {
+      const f = it.next();
+      if (!archiver) {
+        documents.push({ id: f.getId(), nom: f.getName(), dossier: x.nom, date: Utilities.formatDate(f.getDateCreated(), tz, 'yyyy-MM-dd') });
+        continue;
+      }
+      if (!voulus[f.getId()]) continue;
+      if (!archive) {
+        const a = x.dossier.getFoldersByName('Archive');
+        archive = a.hasNext() ? a.next() : x.dossier.createFolder('Archive');
+      }
+      f.moveTo(archive);
+      archives++;
+    }
+  });
+  if (archiver) {
+    // Les factures rangées sont notées comme lues dans l'onglet Factures.
+    try {
+      const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Factures');
+      if (sh && sh.getLastRow() > 1) {
+        const v = sh.getDataRange().getValues();
+        const h = v[0].map(String);
+        const cD = findCol_(h, ['ID Drive']), cL = findCol_(h, ['Lue']);
+        if (cD !== -1 && cL !== -1) for (let i = 1; i < v.length; i++) if (voulus[String(v[i][cD])]) sh.getRange(i + 1, cL + 1).setValue('oui');
+      }
+    } catch (err) { console.warn('Factures lues : ' + err); }
+  }
+  documents.sort(function (a, b) { return a.dossier.localeCompare(b.dossier) || a.date.localeCompare(b.date); });
+  return { documents: documents, archives: archives };
+}
+
+/**
  * Repère les nouvelles factures (photos ou PDF) du dossier Drive « Factures » et les note
  * dans l'onglet Factures, « Lue = non ». Claude les lit ensuite (bilan du soir) et inscrit
  * les montants dans Dépenses ou Commun dépenses, puis met « Lue = oui ».
@@ -1520,6 +1591,7 @@ function importerAgendas_() {
     try { evs = listerEvenements_(calId, debut, fin); } catch (err) { console.warn('Agenda ' + calId + ' : ' + err); return; }
     evs.forEach(function (ev) {
       if (!ev || !ev.id || ev.status === 'cancelled') return;
+      if (ev.eventType === 'birthday' || /^joyeux anniversaire/i.test(String(ev.summary || ''))) return; // ta fête (profil Google) ne va pas dans l'Agenda
       const id = 'GA-' + ev.id;
       if (vus[id]) return;
       vus[id] = true;

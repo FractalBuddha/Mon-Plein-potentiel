@@ -139,11 +139,10 @@
       Calendriers: [
         ['Domaine', 'Couleur', 'ID calendrier'],
         ['Travail', '#3D7394', ''],
-        ['Finances', '#8C6A4A', ''],
         ['Spiritualité', '#6E5B9A', ''],
         ['Sport', '#3B7A57', ''],
-        ['Alimentation', '#B86B27', ''],
         ['Personnel', '#5A6E65', 'principal'],
+        ['Commun', '#C0703A', ''],
         ['Gabriel', '#A0527D', '']
       ],
       Météo: [
