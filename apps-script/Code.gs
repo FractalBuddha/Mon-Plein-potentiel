@@ -1,17 +1,23 @@
 /**
- * Mon plein potentiel — Backend API Google Apps Script (PWA)
+ * Mon plein potentiel — script Google (Apps Script) de l'app du téléphone (PWA)
  *
- * Sécurité & robustesse :
- * - Permissions minimales (spreadsheets.currentonly + drive.readonly)
- * - Authentification par jeton secret stocké dans ScriptProperties (API_TOKEN)
- * - LockService sur toutes les écritures pour éviter les conflits
- * - Portes d'écriture strictement limitées (ne touche jamais Dépenses, Revenus, Comptes, Instructions)
- * - Claude écrit dans le Sheet ; l'app ne modifie que quelques champs permis
- * - N'expose jamais les onglets sensibles (Instructions, Interface)
+ * - Lit et écrit tes onglets du Google Sheet « Mon plein potentiel – données » (le Sheet où vit ce script).
+ * - Les onglets partagés avec ton partenaire (Alimentation, Finances commun, Relation, Centre) vivent dans le Sheet
+ *   « Commun », dont l'ID est dans Réglages, ligne id_sheet_commun. Un onglet vide du Commun reçoit une seule fois
+ *   la copie de celui des données.
+ * - Authentification par clé secrète (ScriptProperties API_TOKEN), donnée au téléphone par le lien magique.
+ * - LockService sur toutes les écritures. Une écriture ne remplace que les cellules qui ont changé,
+ *   et ne touche jamais une cellule qui contient une formule.
+ * - N'expose jamais les onglets Instructions, Interface, Résumé du mois et Météo direct.
+ * - Google Agenda par le service avancé « Google Calendar API » (mêmes identifiants d'événements que l'app).
+ * - Rien de personnel dans ce fichier : les ID de dossiers et de Sheets sont dans l'onglet Réglages.
  */
 
-const EXCLUDED_SHEETS = ['Interface', 'Instructions', 'Résumé du mois'];
+const EXCLUDED_SHEETS = ['Interface', 'Instructions', 'Résumé du mois', 'Météo direct'];
 const ALLOWED_REGLAGES = ['theme', 'taille_texte', 'afficher_coussin', 'ordre_tuiles', 'theme_soir'];
+const COMMUNS = ['Repas', 'Plan semaine', 'Épicerie', 'Garde-manger', 'Historique repas', 'Sélection repas',
+  'Commun fixes', 'Commun dépenses', 'Commun comptes', 'Relation', 'Centre'];
+const ENTETES_AGENDA = ['ID', 'Date', 'Heure', 'Titre', 'Statut', 'Notes', 'Domaine', 'Fin', 'Calendrier'];
 
 /**
  * Menu personnalisé dans Google Sheets pour installer en 2 clics.
@@ -41,7 +47,7 @@ function doGet(e) {
 
     const action = params.action || 'data';
     if (action === 'ping') {
-      return jsonResponse_({ ok: true, status: 'ready', version: '2.0' });
+      return jsonResponse_({ ok: true, status: 'ready', version: '3.0' });
     }
     if (action === 'image') {
       return jsonResponse_(getRandomImage_());
@@ -50,10 +56,23 @@ function doGet(e) {
       return jsonResponse_(getPhotoRepas_(params.id));
     }
     if (action === 'data') {
-      return jsonResponse_({ ok: true, data: getData_() });
+      const d = getData_();
+      return jsonResponse_({ ok: true, data: d.data, commun: d.commun });
+    }
+    if (action === 'onglets') {
+      return jsonResponse_({ ok: true, onglets: lireOnglets_(JSON.parse(params.noms || '[]')) });
     }
     if (action === 'passage') {
       return jsonResponse_(getPassage_(params.id));
+    }
+    if (action === 'evenements') {
+      return jsonResponse_({ ok: true, evenements: listerEvenements_(params.cal, params.debut, params.fin) });
+    }
+    if (action === 'fichiersEcrans') {
+      return jsonResponse_({ ok: true, fichiers: fichiersEcrans_() });
+    }
+    if (action === 'lireFichierEcrans') {
+      return jsonResponse_({ ok: true, contenu: lireFichierEcrans_(params.id) });
     }
     return jsonResponse_({ ok: false, error: 'Action inconnue.' });
   } catch (err) {
@@ -80,6 +99,13 @@ function doPost(e) {
 
     let result;
     switch (body.action) {
+      case 'ecrireOnglets':
+        result = ecrireOnglets_(body.onglets || {});
+        return jsonResponse_({ ok: true, result: result });
+      case 'creerEvenement':
+        return jsonResponse_({ ok: true, result: creerEvenement_(body.evenement || {}) });
+      case 'modifierEvenement':
+        return jsonResponse_({ ok: true, result: modifierEvenement_(body.evenement || {}) });
       case 'setBudget':
         result = setBudget_(body.categorie, body.montant);
         break;
@@ -123,7 +149,7 @@ function doPost(e) {
         return jsonResponse_({ ok: false, error: 'Action d\'écriture non autorisée.' });
     }
 
-    return jsonResponse_({ ok: true, result: result, data: getData_() });
+    return jsonResponse_({ ok: true, result: result, data: getData_().data });
   } catch (err) {
     return jsonResponse_({ ok: false, error: String(err && err.message ? err.message : err) });
   } finally {
@@ -135,44 +161,307 @@ function doPost(e) {
  * LECTURE DES DONNÉES
  * ========================================================================== */
 
+/** Une valeur de cellule telle que l'app la connaît : dates en AAAA-MM-JJ, heures en HH:mm. */
+function normaliserCellule_(cell, entete, affiche, tz) {
+  if (cell instanceof Date) {
+    if (cell.getFullYear() < 1900) {
+      // Une heure seule (ex. 08:00) : on part du texte affiché, remis en HH:mm.
+      const m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?$/.exec(String(affiche || '').trim());
+      if (!m) return affiche;
+      let h = Number(m[1]);
+      if (m[3] && /p/i.test(m[3]) && h < 12) h += 12;
+      if (m[3] && /a/i.test(m[3]) && h === 12) h = 0;
+      return ('0' + h).slice(-2) + ':' + m[2];
+    }
+    const isHeure = /^heure/i.test(entete || '');
+    return Utilities.formatDate(cell, tz, isHeure ? 'HH:mm' : 'yyyy-MM-dd');
+  }
+  return cell;
+}
+
+/** Toutes les lignes d'un onglet, normalisées. */
+function lireFeuille_(sh, tz) {
+  const lastRow = sh.getLastRow();
+  const lastCol = sh.getLastColumn();
+  if (lastRow === 0 || lastCol === 0) return [];
+  const rng = sh.getRange(1, 1, lastRow, lastCol);
+  const values = rng.getValues();
+  const headers = values[0].map(String);
+  let display = null;
+  return values.map(function (row, r) {
+    return row.map(function (cell, c) {
+      if (cell instanceof Date && cell.getFullYear() < 1900 && !display) display = rng.getDisplayValues();
+      return normaliserCellule_(cell, headers[c], display ? display[r][c] : '', tz);
+    });
+  });
+}
+
+function fuseau_() {
+  return SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone() || 'America/Toronto';
+}
+
+/** Le Sheet « Commun » (ID dans Réglages, ligne id_sheet_commun), ou null. */
+function ouvrirCommun_() {
+  const id = String(getReglageValue_('id_sheet_commun') || '').trim();
+  if (!id) return null;
+  return SpreadsheetApp.openById(id);
+}
+
+/**
+ * Toutes les données : les onglets du Sheet données, puis les onglets communs lus dans le Sheet Commun.
+ * Un onglet commun vide reçoit une seule fois la copie de celui des données (même logique que l'artefact).
+ */
 function getData_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const tz = ss.getSpreadsheetTimeZone() || 'America/Toronto';
+  const tz = fuseau_();
   const out = {};
-
   ss.getSheets().forEach(function (sh) {
     const name = sh.getName();
     if (EXCLUDED_SHEETS.indexOf(name) !== -1) return;
-
-    const lastRow = sh.getLastRow();
-    const lastCol = sh.getLastColumn();
-    if (lastRow === 0 || lastCol === 0) {
-      out[name] = [];
-      return;
-    }
-
-    const rng = sh.getRange(1, 1, lastRow, lastCol);
-    const values = rng.getValues();
-    const headers = values[0].map(String);
-    let display = null;
-    out[name] = values.map(function (row, r) {
-      return row.map(function (cell, c) {
-        if (cell instanceof Date && cell.getFullYear() < 1900) {
-          // Une heure seule (ex. 08:00 dans Réglages) : on garde le texte affiché
-          if (!display) display = rng.getDisplayValues();
-          return display[r][c];
-        }
-        if (cell instanceof Date) {
-          // Les colonnes « Heure » sont rendues en HH:mm, les autres en date ISO
-          const isHeure = /^heure/i.test(headers[c] || '');
-          return Utilities.formatDate(cell, tz, isHeure ? 'HH:mm' : 'yyyy-MM-dd');
-        }
-        return cell;
-      });
-    });
+    out[name] = lireFeuille_(sh, tz);
   });
 
+  const commun = { actif: false, erreur: '' };
+  try {
+    const cs = ouvrirCommun_();
+    if (cs) {
+      const aCopier = [];
+      COMMUNS.forEach(function (n) {
+        const sh = cs.getSheetByName(n);
+        if (!sh) return;
+        const v = lireFeuille_(sh, tz);
+        if (v.length) out[n] = v;
+        else if (out[n] && out[n].length > 1) aCopier.push(n);
+      });
+      if (aCopier.length) {
+        const lock = LockService.getScriptLock();
+        if (lock.tryLock(20000)) {
+          try {
+            aCopier.forEach(function (n) {
+              const sh = cs.getSheetByName(n);
+              if (sh && sh.getLastRow() === 0) ecrireFeuille_(sh, out[n], tz);
+            });
+          } finally { lock.releaseLock(); }
+        }
+      }
+      commun.actif = true;
+    }
+  } catch (err) {
+    commun.erreur = 'Sheet commun pas joint (' + String(err && err.message ? err.message : err) + ').';
+  }
+  return { data: out, commun: commun };
+}
+
+/** Relit quelques onglets (avant d'écrire dans un onglet commun, pour ne pas écraser l'autre). */
+function lireOnglets_(noms) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = fuseau_();
+  let cs = null;
+  try { cs = ouvrirCommun_(); } catch (_) { cs = null; }
+  const out = {};
+  (noms || []).forEach(function (n) {
+    n = String(n);
+    if (EXCLUDED_SHEETS.indexOf(n) !== -1) return;
+    const shC = cs && COMMUNS.indexOf(n) !== -1 ? cs.getSheetByName(n) : null;
+    const v = shC ? lireFeuille_(shC, tz) : [];
+    if (v.length) { out[n] = v; return; }
+    const sh = ss.getSheetByName(n);
+    out[n] = sh ? lireFeuille_(sh, tz) : [];
+  });
   return out;
+}
+
+/** Valeur prête à écrire : le texte qui ressemble à une formule ou à une fraction reste du texte. */
+function versCellule_(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number' || typeof v === 'boolean') return v;
+  if (typeof v === 'object') v = JSON.stringify(v);
+  const t = String(v);
+  if (/^[=+@]/.test(t) || /^\d+\s*\/\s*\d+/.test(t)) return "'" + t;
+  return t;
+}
+
+/**
+ * Écrit un onglet entier, mais ne remplace que les lignes qui ont changé.
+ * Une cellule qui contient une formule n'est jamais touchée. Les lignes en trop sont vidées (sauf leurs formules).
+ */
+function ecrireFeuille_(sh, lignes, tz) {
+  lignes = lignes || [];
+  const largeurNouv = lignes.reduce(function (m, r) { return Math.max(m, (r || []).length); }, 0);
+  const lastRow = sh.getLastRow();
+  const lastCol = sh.getLastColumn();
+  const nRows = Math.max(lignes.length, lastRow);
+  const nCols = Math.max(largeurNouv, lastCol, 1);
+  if (nRows === 0) return 0;
+  if (sh.getMaxRows() < nRows) sh.insertRowsAfter(sh.getMaxRows(), nRows - sh.getMaxRows());
+  if (sh.getMaxColumns() < nCols) sh.insertColumnsAfter(sh.getMaxColumns(), nCols - sh.getMaxColumns());
+
+  let actuel = [], formules = [];
+  if (lastRow > 0 && lastCol > 0) {
+    actuel = lireFeuille_(sh, tz);
+    formules = sh.getRange(1, 1, lastRow, lastCol).getFormulas();
+  }
+  const egal = function (a, b) {
+    const x = a === null || a === undefined ? '' : String(a);
+    const y = b === null || b === undefined ? '' : String(b);
+    return x === y;
+  };
+  const aEcrire = [];
+  for (let r = 0; r < nRows; r++) {
+    const nouv = lignes[r] || [];
+    const vieux = actuel[r] || [];
+    const f = formules[r] || [];
+    let change = false;
+    const ligne = [];
+    for (let c = 0; c < nCols; c++) {
+      if (f[c]) { ligne.push(f[c]); continue; }
+      const v = c < nouv.length ? nouv[c] : '';
+      if (!egal(v, vieux[c])) change = true;
+      ligne.push(versCellule_(v));
+    }
+    if (change) aEcrire.push({ r: r, ligne: ligne });
+  }
+  // Paquets de lignes qui se suivent : une seule écriture par paquet.
+  let i = 0;
+  while (i < aEcrire.length) {
+    let j = i;
+    while (j + 1 < aEcrire.length && aEcrire[j + 1].r === aEcrire[j].r + 1) j++;
+    const bloc = aEcrire.slice(i, j + 1).map(function (x) { return x.ligne; });
+    sh.getRange(aEcrire[i].r + 1, 1, bloc.length, nCols).setValues(bloc);
+    i = j + 1;
+  }
+  return aEcrire.length;
+}
+
+/** Porte d'écriture de l'app : { nom de l'onglet: lignes }. Les onglets communs vont dans le Sheet Commun. */
+function ecrireOnglets_(onglets) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const tz = fuseau_();
+  let cs = null;
+  const out = {};
+  Object.keys(onglets).forEach(function (nom) {
+    if (EXCLUDED_SHEETS.indexOf(nom) !== -1) throw new Error('Onglet protégé : ' + nom);
+    const lignes = onglets[nom];
+    if (!Array.isArray(lignes)) throw new Error('Lignes invalides pour ' + nom);
+    let sh = null;
+    if (COMMUNS.indexOf(nom) !== -1) {
+      if (cs === null) cs = ouvrirCommun_() || false;
+      if (cs) sh = cs.getSheetByName(nom);
+    }
+    if (!sh) sh = ss.getSheetByName(nom) || ss.insertSheet(nom);
+    out[nom] = ecrireFeuille_(sh, lignes, tz);
+  });
+  SpreadsheetApp.flush();
+  return out;
+}
+
+/* ============================================================================
+ * GOOGLE AGENDA (service avancé Calendar : mêmes identifiants que l'app)
+ * ========================================================================== */
+
+function versRfc3339_(local, tz) {
+  const t = String(local || '').replace(/Z$/, '');
+  const d = Utilities.parseDate(t.length === 10 ? t + 'T00:00:00' : t.slice(0, 19), tz, "yyyy-MM-dd'T'HH:mm:ss");
+  return d.toISOString();
+}
+
+function listerEvenements_(cal, debut, fin) {
+  const tz = fuseau_();
+  const calId = /^(principal|primary|)$/i.test(String(cal || '')) ? 'primary' : String(cal);
+  const out = [];
+  let page = null;
+  for (let n = 0; n < 10; n++) {
+    const opts = { timeMin: versRfc3339_(debut, tz), timeMax: versRfc3339_(fin, tz), singleEvents: true, orderBy: 'startTime', maxResults: 250 };
+    if (page) opts.pageToken = page;
+    const r = Calendar.Events.list(calId, opts);
+    (r.items || []).forEach(function (ev) {
+      out.push({ id: ev.id, status: ev.status, summary: ev.summary || '', description: ev.description || '',
+        start: ev.start || {}, end: ev.end || {} });
+    });
+    page = r.nextPageToken;
+    if (!page) break;
+  }
+  return out;
+}
+
+function ressourceEvenement_(g, tz) {
+  const res = {};
+  if (g.summary !== undefined) res.summary = String(g.summary);
+  if (g.description !== undefined) res.description = String(g.description);
+  if (g.startTime) {
+    if (g.allDay) {
+      res.start = { date: String(g.startTime).slice(0, 10) };
+      res.end = { date: String(g.endTime || g.startTime).slice(0, 10) };
+    } else {
+      res.start = { dateTime: String(g.startTime).slice(0, 19), timeZone: tz };
+      res.end = { dateTime: String(g.endTime || g.startTime).slice(0, 19), timeZone: tz };
+    }
+  }
+  return res;
+}
+
+function creerEvenement_(g) {
+  const calId = g.calendarId && !/^principal$/i.test(g.calendarId) ? String(g.calendarId) : 'primary';
+  const ev = Calendar.Events.insert(ressourceEvenement_(g, fuseau_()), calId);
+  return { id: ev.id };
+}
+
+function modifierEvenement_(g) {
+  if (!g.eventId) throw new Error('Événement sans identifiant.');
+  const calId = g.calendarId && !/^principal$/i.test(g.calendarId) ? String(g.calendarId) : 'primary';
+  const ev = Calendar.Events.patch(ressourceEvenement_(g, fuseau_()), calId, String(g.eventId));
+  return { id: ev.id };
+}
+
+/* ============================================================================
+ * TEMPS D'ÉCRAN (exports StayFree dans le dossier Drive indiqué dans Réglages, ligne dossier_ecrans)
+ * ========================================================================== */
+
+function fichiersDuDossier_(dossier, profondeur, liste) {
+  const it = dossier.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    if (/csv|text|spreadsheet|excel/i.test(f.getMimeType())) liste.push(f);
+  }
+  if (profondeur > 0) {
+    const sous = dossier.getFolders();
+    while (sous.hasNext()) fichiersDuDossier_(sous.next(), profondeur - 1, liste);
+  }
+  return liste;
+}
+
+function fichiersEcrans_() {
+  const id = String(getReglageValue_('dossier_ecrans') || '').trim();
+  if (!id) return [];
+  const liste = fichiersDuDossier_(DriveApp.getFolderById(id), 2, []);
+  liste.sort(function (a, b) { return b.getLastUpdated().getTime() - a.getLastUpdated().getTime(); });
+  return liste.slice(0, 5).map(function (f) {
+    return { id: f.getId(), title: f.getName(), modifiedTime: f.getLastUpdated().toISOString(), mimeType: f.getMimeType() };
+  });
+}
+
+function dansDossier_(fichier, dossierId, profondeur) {
+  const parents = fichier.getParents();
+  while (parents.hasNext()) {
+    const p = parents.next();
+    if (p.getId() === dossierId) return true;
+    if (profondeur > 0 && dansDossier_(p, dossierId, profondeur - 1)) return true;
+  }
+  return false;
+}
+
+function lireFichierEcrans_(fileId) {
+  const id = String(getReglageValue_('dossier_ecrans') || '').trim();
+  if (!id || !fileId) throw new Error('Dossier des écrans non indiqué dans Réglages.');
+  const f = DriveApp.getFileById(String(fileId));
+  if (!dansDossier_(f, id, 3)) throw new Error('Fichier hors du dossier des écrans.');
+  if (f.getMimeType() === MimeType.GOOGLE_SHEETS) {
+    const v = SpreadsheetApp.openById(f.getId()).getSheets()[0].getDataRange().getDisplayValues();
+    return v.map(function (r) {
+      return r.map(function (c) { return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(',');
+    }).join('\n');
+  }
+  return f.getBlob().getDataAsString('UTF-8');
 }
 
 /**
@@ -1185,59 +1474,68 @@ function calculerMeteo_() {
   sh.getRange(2, 1, lignes.length, lignes[0].length).setNumberFormat('@').setValues(lignes.map(function (l) { return l.map(String); }));
 }
 
-/** Importe les 30 prochains jours des agendas Google listés dans Calendriers (lignes « GA- » de l'onglet Agenda). */
+/**
+ * Synchro de l'onglet Agenda avec Google Agenda (toutes les heures), au même format que l'app :
+ * une ligne « GA-<identifiant Google> » par événement, du mois passé aux 4 prochains mois.
+ * Le Statut déjà donné dans l'app est gardé ; les événements plus anciens restent comme archive.
+ */
 function importerAgendas_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const shCal = ss.getSheetByName('Calendriers');
   const shAg = ss.getSheetByName('Agenda');
-  if (!shCal || !shAg) return;
-  const cals = shCal.getDataRange().getValues().slice(1).filter(function (r) { return r[0] && r[2]; });
-  if (!cals.length) return;
-  const tz = Session.getScriptTimeZone();
+  if (!shAg) return;
+  const tz = fuseau_();
+  const shCal = ss.getSheetByName('Calendriers');
+  const cals = {};
+  if (shCal && shCal.getLastRow() > 1) {
+    const v = shCal.getDataRange().getValues();
+    const h = v[0].map(String);
+    const cDom = findCol_(h, ['Domaine']), cId = findCol_(h, ['ID calendrier']);
+    v.slice(1).forEach(function (r) {
+      const dom = String(r[cDom] || '').trim();
+      let id = String(r[cId] || '').trim();
+      if (!dom || !id) return;
+      if (id === 'principal') id = 'primary';
+      if (!cals[id]) cals[id] = dom;
+    });
+  }
+  if (!cals.primary) cals.primary = 'Personnel';
 
-  const data = shAg.getDataRange().getValues();
-  const h = data[0].map(String);
-  const cId = findCol_(h, ['ID']), cStatut = findCol_(h, ['Statut']);
-  const statuts = {};
-  const garder = [data[0]];
-  data.slice(1).forEach(function (r) {
-    if (String(r[cId]).indexOf('GA-') === 0) statuts[r[cId]] = r[cStatut];
-    else garder.push(r);
+  const n = new Date();
+  const debut = Utilities.formatDate(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 30), tz, 'yyyy-MM-dd') + 'T00:00:00';
+  const fin = Utilities.formatDate(new Date(n.getFullYear(), n.getMonth(), n.getDate() + 120), tz, 'yyyy-MM-dd') + 'T00:00:00';
+
+  const existant = lireFeuille_(shAg, tz);
+  const h0 = (existant[0] || ENTETES_AGENDA).map(String);
+  const anciens = {};
+  existant.slice(1).forEach(function (r) {
+    const o = {};
+    h0.forEach(function (k, i) { o[k] = r[i]; });
+    anciens[String(o['ID'])] = o;
   });
-
-  const maintenant = new Date();
-  const debut = new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate());
-  const fin = new Date(debut.getTime() + 30 * 86400000);
-  const nouvelles = [];
+  const hhmm = function (dt) { const m = /T(\d{2}:\d{2})/.exec(String(dt || '')); return m ? m[1] : ''; };
+  const lignes = [ENTETES_AGENDA];
   const vus = {};
-  cals.forEach(function (c) {
-    const idCal = String(c[2]).trim();
-    // « principal » : le Google Agenda principal du compte (celui où Jonathan écrit à la main).
-    const cal = /^(principal|primary)$/i.test(idCal) ? CalendarApp.getDefaultCalendar() : CalendarApp.getCalendarById(idCal);
-    if (!cal) return;
-    cal.getEvents(debut, fin).forEach(function (ev) {
-      const id = 'GA-' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, ev.getId() + ev.getStartTime().getTime())).slice(0, 10);
+  Object.keys(cals).forEach(function (calId) {
+    let evs = [];
+    try { evs = listerEvenements_(calId, debut, fin); } catch (err) { console.warn('Agenda ' + calId + ' : ' + err); return; }
+    evs.forEach(function (ev) {
+      if (!ev || !ev.id || ev.status === 'cancelled') return;
+      const id = 'GA-' + ev.id;
       if (vus[id]) return;
       vus[id] = true;
-      const tag = /\[Domaine\s*:\s*([^\]]+)\]/i.exec(ev.getDescription() || '');
-      const row = h.map(function (col) {
-        switch (col) {
-          case 'ID': return id;
-          case 'Date': return Utilities.formatDate(ev.getStartTime(), tz, 'yyyy-MM-dd');
-          case 'Heure': return ev.isAllDayEvent() ? '' : Utilities.formatDate(ev.getStartTime(), tz, 'HH:mm');
-          case 'Titre': return ev.getTitle();
-          case 'Statut': return statuts[id] || 'À faire';
-          case 'Domaine': return tag ? tag[1].trim() : String(c[0]);
-          case 'Notes': return String(ev.getDescription() || '').replace(/\[Domaine\s*:[^\]]*\]\s*/i, '').trim();
-          default: return '';
-        }
-      });
-      nouvelles.push(row);
+      const desc = String(ev.description || '').replace(/<[^>]+>/g, ' ');
+      const tag = /\[Domaine\s*:\s*([^\]]+)\]/i.exec(desc);
+      const date = ev.start && (ev.start.date || String(ev.start.dateTime || '').slice(0, 10));
+      const ancien = anciens[id] || {};
+      lignes.push([id, date || '', ev.start && ev.start.dateTime ? hhmm(ev.start.dateTime) : '', String(ev.summary || '(sans titre)'),
+        ancien['Statut'] || 'À faire', desc.replace(/\[Domaine\s*:[^\]]*\]\s*/i, '').trim(),
+        tag ? tag[1].trim() : cals[calId], ev.end && ev.end.dateTime ? hhmm(ev.end.dateTime) : '', calId]);
     });
   });
-  const toutes = garder.concat(nouvelles);
-  shAg.clearContents();
-  shAg.getRange(1, 1, toutes.length, h.length).setNumberFormat('@').setValues(toutes.map(function (r) {
-    return r.map(function (v) { return v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v); });
-  }));
+  // Archive : les événements plus anciens que la fenêtre lue restent.
+  Object.keys(anciens).forEach(function (id) {
+    const a = anciens[id];
+    if (!vus[id] && String(a['Date'] || '') < debut.slice(0, 10)) lignes.push(ENTETES_AGENDA.map(function (k) { return a[k] !== undefined ? a[k] : ''; }));
+  });
+  ecrireFeuille_(shAg, lignes, tz);
 }

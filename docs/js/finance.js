@@ -389,7 +389,9 @@
         titre: String(a['Titre'] || a['Événement'] || '').trim(),
         statut: String(a['Statut'] || 'À faire').trim(),
         notes: String(a['Notes'] || '').trim(),
-        domaine: String(a['Domaine'] || '').trim()
+        domaine: String(a['Domaine'] || '').trim(),
+        fin: String(a['Fin'] || '').trim(),
+        calendrier: String(a['Calendrier'] || '').trim()
       };
     }).sort(function (a, b) {
       return ((a.date || '') + (a.heure || '')).localeCompare((b.date || '') + (b.heure || ''));
@@ -420,7 +422,7 @@
       };
     }).filter(function (ac) { return ac.texte; })
       .sort(function (a, b) { return a.ordre - b.ordre; });
-    const actionsAFaire = actions.filter(function (ac) { return ac.statut.toLowerCase() !== 'fait'; });
+    const actionsAFaire = actions.filter(function (ac) { const st = ac.statut.toLowerCase(); return st !== 'fait' && st.indexOf('retir') !== 0; });
     const actionsFaites = actions.filter(function (ac) { return ac.statut.toLowerCase() === 'fait'; });
 
     const agendaAujourdhui = agenda.filter(function (a) {

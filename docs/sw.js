@@ -1,15 +1,24 @@
 const CACHE_PREFIX = 'mon-plein-potentiel-';
-const CACHE_NAME = CACHE_PREFIX + 'v17';
+const CACHE_NAME = CACHE_PREFIX + 'v18';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/styles.css',
+  './fonts/figtree-normal-400-700.woff2',
+  './fonts/spectral-normal-500.woff2',
+  './fonts/spectral-normal-600.woff2',
+  './fonts/spectral-italic-500.woff2',
+  './js/icones.js',
+  './js/ciel.js',
+  './js/stayfree.js',
   './js/demo-data.js',
   './js/finance.js',
   './js/vie.js',
   './js/api.js',
+  './js/cuisine.js',
   './js/app.js',
+  './donnees/estimations-repas.json',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
@@ -33,8 +42,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
-  // Ne jamais mettre en cache les appels API Google Apps Script dans le Service Worker
-  if (req.url.includes('script.google.com') || req.url.includes('googleusercontent.com')) {
+  // Ne jamais mettre en cache les appels extérieurs (script Google, météo) : seulement l'interface
+  if (new URL(req.url).origin !== self.location.origin) {
     return;
   }
 

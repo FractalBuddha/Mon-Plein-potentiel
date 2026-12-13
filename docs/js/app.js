@@ -38,16 +38,19 @@
     showFaites: true,
     relationOpen: false,
     repasOuvert: '',
-    photos: {}
+    photos: {},
+    photosProgres: '',
+    agendaSync: '',
+    meteoEtat: ''
   };
   const V = window.Vie;
 
   const TABS = [
-    { id: 'aujourdhui', icon: '☀️', label: 'Aujourd\'hui' },
-    { id: 'agenda', icon: '📅', label: 'Agenda' },
-    { id: 'finances', icon: '💰', label: 'Finances' },
-    { id: 'demarches', icon: '✅', label: 'Démarches' },
-    { id: 'moi', icon: '🌱', label: 'Moi' }
+    { id: 'aujourdhui', icon: ICO('soleil'), label: 'Aujourd\'hui' },
+    { id: 'agenda', icon: ICO('orbite'), label: 'Agenda' },
+    { id: 'finances', icon: ICO('balance'), label: 'Finances' },
+    { id: 'demarches', icon: ICO('pierres'), label: 'Démarches' },
+    { id: 'moi', icon: ICO('pousse'), label: 'Moi' }
   ];
 
   function esc(str) {
@@ -85,10 +88,10 @@
    * « C'est fait » avec un petit délai annulable : rien n'est enregistré
    * avant la fin du délai, et « Annuler » remet tout comme avant.
    */
-  function faitAvecDelai(bouton, action) {
+  function faitAvecDelai(bouton, action, libelle) {
     const DELAI = 4000;
     if (faitAvecDelai._en) { clearTimeout(faitAvecDelai._en.t); faitAvecDelai._en.run(); }
-    if (bouton) { bouton.disabled = true; bouton.textContent = '✓ Fait'; }
+    if (bouton) { bouton.disabled = true; bouton.textContent = libelle ? '✓ ' + libelle : '✓ Fait'; }
     let bar = document.getElementById('undo-bar');
     if (!bar) {
       bar = document.createElement('div');
@@ -96,7 +99,7 @@
       bar.className = 'undo-bar';
       document.body.appendChild(bar);
     }
-    bar.innerHTML = '<span>Marqué comme fait</span><button type="button">Annuler</button>';
+    bar.innerHTML = '<span>' + (libelle ? esc(libelle) : 'Marqué comme fait') + '</span><button type="button">Annuler</button>';
     bar.classList.remove('hidden');
     const en = { run: () => { faitAvecDelai._en = null; bar.classList.add('hidden'); action(); } };
     en.t = setTimeout(en.run, DELAI);
@@ -110,7 +113,9 @@
   }
 
   function applyThemeFromReglages(reg) {
-    const theme = (reg && reg.theme) || 'sauge';
+    const ANCIENS = { sauge: 'foret', ocean: 'lac', sable: 'terre', lavande: 'ardoise' };
+    const theme0 = (reg && reg.theme) || 'foret';
+    const theme = ANCIENS[theme0] || theme0;
     const text = (reg && reg.taille_texte) || 'normal';
     document.body.setAttribute('data-theme', theme);
     document.body.setAttribute('data-text', text);
@@ -189,20 +194,36 @@
     const lon = parseFloat(String(reg.meteo_longitude || '').replace(',', '.'));
     if (!isFinite(lat) || !isFinite(lon) || horaireMeteoEnCours) return;
     horaireMeteoEnCours = true;
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=' + lat.toFixed(4) + '&longitude=' + lon.toFixed(4) +
-      '&current=temperature_2m,apparent_temperature,weather_code' +
-      '&hourly=temperature_2m,precipitation_probability,weather_code' +
-      '&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=America%2FToronto&forecast_days=3')
-      .then((r) => r.json())
+    Api.lireMeteo()
       .then((j) => {
         horaireMeteoEnCours = false;
-        if (!j || !j.hourly || !j.hourly.time) return;
         horaireMeteo = j.hourly; meteoJours = j.daily || null; horaireMeteoA = Date.now();
-        meteoActuelle = j.current && typeof j.current.temperature_2m === 'number' ? j.current : null;
-        if (appliquerMoments()) render();
+        meteoActuelle = j.current && isFinite(j.current.temperature_2m) ? j.current : null;
+        if (j.depuisCache) { const dc = new Date(j.depuisCache); state.meteoEtat = 'Dernière météo reçue le ' + dc.toLocaleDateString('fr-CA', { day: 'numeric', month: 'long' }) + ' à ' + dc.getHours() + ' h ' + String(dc.getMinutes()).padStart(2, '0') + '.'; meteoActuelle = null; }
+        else state.meteoEtat = '';
+        if (appliquerMoments() || true) render();
       })
-      .catch(() => { horaireMeteoEnCours = false; });
+      .catch((e) => { horaireMeteoEnCours = false; state.meteoEtat = (e && e.message) || 'Météo en direct indisponible.'; });
   }
+  function cielInfo(now, lat, lon) {
+    const i = window.CIEL.infos(now, lat, lon);
+    const hm = (x) => x.getHours() + ' h ' + String(x.getMinutes()).padStart(2, '0');
+    return '<div class="ciel-info" id="ciel-info">' +
+      '<span><span class="meteo-h">Lever</span> ' + hm(i.lever) + '</span>' +
+      '<span><span class="meteo-h">Lune</span> ' + i.luneTexte + '</span>' +
+      '<span><span class="meteo-h">Coucher</span> ' + hm(i.coucher) + '</span></div>';
+  }
+  function tempA(date, heure) {
+    if (!horaireMeteo) return null;
+    const i = horaireMeteo.time.indexOf(date + 'T' + String(heure).padStart(2, '0') + ':00');
+    return i === -1 || !isFinite(horaireMeteo.temperature_2m[i]) ? null : Math.round(horaireMeteo.temperature_2m[i]);
+  }
+  function codeA(date, heure) {
+    if (!horaireMeteo) return null;
+    const i = horaireMeteo.time.indexOf(date + 'T' + String(heure).padStart(2, '0') + ':00');
+    return i === -1 ? null : Number(horaireMeteo.weather_code[i]);
+  }
+  function tempTexte(t) { const m = /(-?\d+)\s*°C/.exec(String(t || '')); return m ? Number(m[1]) : null; }
 
   /* ========================================================================
    * ROUTAGE & BOUTON RETOUR ANDROID
@@ -224,7 +245,43 @@
     render();
   }
 
+  // Bouton Retour : on remonte les écrans, et on s'arrête à l'Accueil (jamais de sortie de l'app).
+  // Chrome ignore au bouton Retour les entrées d'historique ajoutées sans geste de la personne :
+  // la garde est donc reposée au premier toucher qui suit (geste réel), et après chaque retour à la base.
+  let gardePosee = false;
+  function poserGarde() {
+    try { window.history.pushState({ section: 'aujourdhui', budgetTab: state.budgetTab, moiTab: '', garde: true }, '', '#aujourdhui'); gardePosee = true; } catch (_) {}
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+    document.addEventListener(ev, function () { if (!gardePosee) poserGarde(); }, true);
+  });
+  // Android (geste ou bouton Retour) : CloseWatcher, quand le navigateur le permet, garde l'app ouverte.
+  (function () {
+    if (!('CloseWatcher' in window)) return;
+    let veille = null;
+    function armer() {
+      if (veille) return;
+      try {
+        veille = new CloseWatcher();
+        veille.onclose = function () {
+          veille = null;
+          if (state.section !== 'aujourdhui' || state.moiTab) { state.section = 'aujourdhui'; state.moiTab = ''; render(); }
+          armer();
+        };
+      } catch (_) { veille = null; }
+    }
+    armer();
+    document.addEventListener('pointerdown', armer, true);
+  })();
   window.addEventListener('popstate', function (e) {
+    if (!e.state || e.state.base) {
+      state.section = 'aujourdhui'; state.moiTab = '';
+      gardePosee = false;
+      poserGarde();
+      gardePosee = false; // reposée pour de vrai au prochain toucher
+      render();
+      return;
+    }
     if (e.state && e.state.section) {
       state.section = e.state.section;
       if (e.state.budgetTab) state.budgetTab = e.state.budgetTab;
@@ -337,7 +394,7 @@
     if (Api.isLive()) return '';
     return (
       '<div class="demo-pill">' +
-        '<span>✨ Mode démo · données fictives</span>' +
+        '<span>Mode démo, données fictives</span>' +
         '<button type="button" data-action="open-settings">Connecter</button>' +
       '</div>'
     );
@@ -375,48 +432,71 @@
     const prochaine = toutes[0];
     const autres = toutes.slice(1);
 
+    const auj = F.isoOf(d.now);
+    const dem = F.isoOf(new Date(d.now.getFullYear(), d.now.getMonth(), d.now.getDate() + 1));
+    const dateTitre = (iso) => { const p = iso.split('-').map(Number); return majuscule(new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' })); };
     const head =
       '<div class="home-header">' +
-        '<div>' +
-          '<h1 class="home-greeting">Bonjour' + (prenom ? ' ' + esc(prenom) : '') + '</h1>' +
-          '<p class="home-date">' + esc(formatDateLong(d.now)) + '</p>' +
-        '</div>' +
-        '<div class="header-icons">' + talkIcon() +
-          '<button class="btn-icon" type="button" data-action="open-settings" aria-label="Paramètres">⚙️</button>' +
+        '<h1 class="home-jour">' + esc(dateTitre(auj)) + '</h1>' +
+        '<div class="header-icons">' +
+          '<button class="btn-icon" type="button" data-action="actualiser" aria-label="Actualiser les données" title="Actualiser">' + ICO('actualiser') + '</button>' +
+          talkIcon() +
+          '<button class="btn-icon" type="button" data-action="open-settings" aria-label="Paramètres">' + ICO('reglages') + '</button>' +
         '</div>' +
       '</div>';
 
+    let ciel = '';
+    try {
+      if (window.CIEL) {
+        const lat = Number(String(d.reglages.meteo_latitude || '46.3592').replace(',', '.')) || 46.3592;
+        const lon = Number(String(d.reglages.meteo_longitude || '-72.5688').replace(',', '.')) || -72.5688;
+        const maintenant = new Date();
+        const sj = window.CIEL.soleil(maintenant, lat, lon);
+        const larg = Math.min(540, document.documentElement.clientWidth || window.innerWidth || 400);
+        const meteoCiel = { code: meteoActuelle ? Number(meteoActuelle.weather_code) : codeA(auj, maintenant.getHours()), temp: meteoActuelle ? Number(meteoActuelle.temperature_2m) : tempA(auj, maintenant.getHours()) };
+        state.cielParams = { lat: lat, lon: lon, meteo: meteoCiel };
+        ciel = '<div class="ciel' + (maintenant >= sj.lever && maintenant <= sj.coucher ? ' est-jour' : '') + '" id="ciel-vivant">' + window.CIEL.dessiner(maintenant, lat, lon, larg, meteoCiel) + '</div>' +
+          cielInfo(maintenant, lat, lon);
+        if (!window.__cielTic) window.__cielTic = setInterval(() => {
+          const z = document.getElementById('ciel-vivant');
+          if (!z || !state.cielParams) return;
+          const p = state.cielParams;
+          try {
+            z.innerHTML = window.CIEL.dessiner(new Date(), p.lat, p.lon, Math.min(540, document.documentElement.clientWidth || 400), p.meteo);
+            const inf = document.getElementById('ciel-info'); if (inf) inf.outerHTML = cielInfo(new Date(), p.lat, p.lon);
+          } catch (_) {}
+        }, 120000);
+      }
+    } catch (_) { ciel = ''; }
     const m = vie.meteo.aujourdhui;
     const md = vie.meteo.demain;
-    const jourAuj = majuscule(nomJour(F.isoOf(d.now)));
-    const maintenant = meteoActuelle
-      ? 'maintenant ' + Math.round(meteoActuelle.temperature_2m) + ' °C' +
-        (Math.abs(meteoActuelle.apparent_temperature - meteoActuelle.temperature_2m) >= 3 ? ' (ressenti ' + Math.round(meteoActuelle.apparent_temperature) + ')' : '') +
-        ', ' + resumeCode(Number(meteoActuelle.weather_code)).toLowerCase()
-      : '';
     // Toucher la météo ouvre MétéoMédia (l'application si elle est installée), pour la ville des Réglages.
     const villeMM = String(d.reglages.meteomedia_ville || '').trim().replace(/^\/+|\/+$/g, '');
     const lienMM = (vue) => villeMM && /^[a-z0-9\-\/]+$/i.test(villeMM)
       ? ' data-meteo-lien="https://www.meteomedia.com/fr/ville/ca/' + esc(villeMM) + '/' + vue + '" role="link" tabindex="0" style="cursor:pointer;"' : '';
-    const ligneAuj = (m || maintenant)
-      ? '<div class="meteo-line"' + lienMM('actuelle') + '>' +
-          '<span aria-hidden="true">' + (m ? meteoIcone(m) : '🌤️') + '</span>' +
-          '<span><strong>' + esc(jourAuj) + '</strong>' + (maintenant ? ', ' + esc(maintenant) : '') +
-            (m ? '<span class="meteo-moments">Aujourd\'hui : ' + esc(m.resume) + (m.max !== '' ? ', max ' + esc(m.max) + ' °C' : '') +
-              (m.transport ? ' · <strong>' + esc(m.transport) + '</strong>' + (m.depart ? ', départ ' + esc(formatHeure(m.depart)) : '') : '') + '</span>' : '') +
-          '</span>' +
-        '</div>'
-      : '<div class="meteo-line"><span aria-hidden="true">🌤️</span><span class="muted">Météo pas encore calculée pour aujourd\'hui.</span></div>';
-    const ligneDemain = md
-      ? '<div class="meteo-line"' + lienMM('horaire') + '>' +
-          '<span aria-hidden="true">' + meteoIcone(md) + '</span>' +
-          '<span><strong>Demain, ' + esc(nomJour(md.date)) + '</strong> : ' + esc(md.resume) +
-            (md.max !== '' ? ', ' + esc(md.min) + ' à ' + esc(md.max) + ' °C' : '') +
-            ((md.matin || md.soir) ? '<span class="meteo-moments">' + (md.matin ? 'Matin : ' + esc(md.matin) : '') + (md.matin && md.soir ? '<br>' : '') + (md.soir ? 'Vers 17 h : ' + esc(md.soir) : '') + '</span>' : '') +
-          '</span>' +
-        '</div>'
-      : '';
-    const meteo = ligneAuj + ligneDemain;
+    const hNow = d.now.getHours();
+    const codeNow = meteoActuelle ? Number(meteoActuelle.weather_code) : codeA(auj, hNow);
+    const condAuj = codeNow !== null && isFinite(codeNow) ? resumeCode(codeNow) : (m ? m.resume : '');
+    const tNow = meteoActuelle ? Math.round(meteoActuelle.temperature_2m) : tempA(auj, hNow);
+    const t17 = tempA(auj, 17) !== null ? tempA(auj, 17) : tempTexte(m && m.soir);
+    const iDem = meteoJours ? meteoJours.time.indexOf(dem) : -1;
+    const condDem = iDem !== -1 ? resumeCode(Number(meteoJours.weather_code[iDem])) : (md ? md.resume : '');
+    const t7d = tempA(dem, 7) !== null ? tempA(dem, 7) : tempTexte(md && md.matin);
+    const t17d = tempA(dem, 17) !== null ? tempA(dem, 17) : tempTexte(md && md.soir);
+    const deg = (t) => t === null || t === undefined || !isFinite(t) ? '—' : t + ' °C';
+    const ligneMeteo = (cond, parts, vue) =>
+      '<p class="meteo-ligne"' + lienMM(vue) + '><span aria-hidden="true">' + meteoIcone({ resume: cond }) + '</span> ' +
+        esc(cond || 'Météo à venir') + '</p>' +
+      '<div class="meteo-temps"' + lienMM(vue) + '>' + parts.map((x) =>
+        '<span class="meteo-t"><span class="meteo-h">' + esc(x[0]) + '</span><span class="meteo-deg ' + classeTemp(x[1]) + '">' + esc(deg(x[1])) + '</span></span>').join('') + '</div>';
+    const classeTemp = (v) => v === null || v === undefined || !isFinite(v) ? '' : v <= -15 ? 't-glacial' : v <= -5 ? 't-froid' : v <= 4 ? 't-frais' : v <= 18 ? 't-doux' : 't-chaud';
+    const meteo =
+      '<div class="meteo-bloc">' +
+        ligneMeteo(condAuj, [['maintenant', tNow], ['17 h', t17]], 'actuelle') +
+        '<p class="home-jour home-jour-2">' + esc(dateTitre(dem)) + '</p>' +
+        ligneMeteo(condDem, [['7 h', t7d], ['17 h', t17d]], 'horaire') +
+        (state.meteoEtat ? '<p class="sub-note" style="margin:4px 0 0;">' + esc(state.meteoEtat) + '</p>' : '') +
+      '</div>';
 
     const action = prochaine
       ? '<section class="card next-action" aria-label="Prochaine action">' +
@@ -425,6 +505,9 @@
           (prochaine.detail ? '<p class="next-action-detail">' + esc(prochaine.detail) + '</p>' : '') +
           '<div class="next-action-row">' +
             '<button type="button" class="btn-primary" data-action-done="' + esc(prochaine.id) + '" data-kind="' + prochaine.kind + '">C\'est fait</button>' +
+            '<button type="button" class="btn-secondary btn-small" data-action-edit="' + esc(prochaine.id) + '" data-kind="' + prochaine.kind + '">' + ICO('crayon') + ' Modifier</button>' +
+            '<button type="button" class="btn-ghost btn-small" data-action-enlever="' + esc(prochaine.id) + '" data-kind="' + prochaine.kind + '">Enlever</button>' +
+            '<button type="button" class="btn-ghost btn-small" data-action="ajouter-action">＋ Ajouter</button>' +
             (autres.length
               ? '<button type="button" class="btn-ghost" data-action="toggle-autres">' +
                   (state.autresActionsOpen ? 'Masquer les autres' : 'Voir les autres (' + autres.length + ')') +
@@ -433,13 +516,32 @@
           '</div>' +
           (state.autresActionsOpen && autres.length
             ? '<ul class="autres-actions">' +
-                autres.map((a) => '<li>' + esc(a.texte) + (a.domaine ? ' <span class="muted">· ' + esc(a.domaine) + '</span>' : '') + '</li>').join('') +
+                autres.map((a) => {
+                  const ouvert = state.actionOuverte === a.kind + ':' + a.id;
+                  return '<li class="autre-action' + (ouvert ? ' ouverte' : '') + '">' +
+                    '<button type="button" class="autre-action-tete" data-ouvrir-action="' + esc(a.kind + ':' + a.id) + '" aria-expanded="' + ouvert + '">' +
+                      '<span class="autre-action-texte">' + esc(a.texte) + (a.domaine ? ' <span class="muted">· ' + esc(a.domaine) + '</span>' : '') + '</span>' +
+                      '<span class="autre-action-fleche" aria-hidden="true">' + (ouvert ? '▾' : '▸') + '</span>' +
+                    '</button>' +
+                    (ouvert
+                      ? '<div class="autre-action-corps">' +
+                          (a.detail ? '<p class="next-action-detail">' + esc(a.detail) + '</p>' : '<p class="next-action-detail muted">Pas de détail noté.</p>') +
+                          '<div class="next-action-row">' +
+                            '<button type="button" class="btn-primary btn-small" data-action-done="' + esc(a.id) + '" data-kind="' + a.kind + '">C\'est fait</button>' +
+                            '<button type="button" class="btn-secondary btn-small" data-action-edit="' + esc(a.id) + '" data-kind="' + a.kind + '">' + ICO('crayon') + ' Modifier</button>' +
+                            '<button type="button" class="btn-ghost btn-small" data-action-enlever="' + esc(a.id) + '" data-kind="' + a.kind + '">Enlever</button>' +
+                          '</div>' +
+                        '</div>'
+                      : '') +
+                  '</li>';
+                }).join('') +
               '</ul>'
             : '') +
         '</section>'
       : '<section class="card next-action"><p class="card-label">Prochaine action</p>' +
           '<p class="next-action-text">Rien d\'autre pour l\'instant.</p>' +
-          '<p class="next-action-detail">Tu peux fermer l\'application et vivre ta journée.</p></section>';
+          '<p class="next-action-detail">Tu peux fermer l\'application et vivre ta journée.</p>' +
+          '<div class="next-action-row"><button type="button" class="btn-secondary btn-small" data-action="ajouter-action">＋ Ajouter une action</button></div></section>';
 
     const intentions = d.intentions.length
       ? '<h3 class="section-title">Intentions du jour</h3>' +
@@ -448,7 +550,7 @@
             const choix = (label, val, txt) =>
               '<button type="button" class="chip intent-chip ' + (it.faite === val ? 'active' : '') + '" ' +
                 'data-intent="' + esc(it.id) + '" data-intent-val="' + val + '" aria-pressed="' + (it.faite === val) + '">' +
-                (it.faite === val ? '☑ ' : '☐ ') + label + (txt ? ' <span class="intent-sub">' + esc(txt) + '</span>' : '') +
+                (it.faite === val ? ICO('cochee') + ' ' : ICO('case') + ' ') + label + (txt ? ' <span class="intent-sub">' + esc(txt) + '</span>' : '') +
               '</button>';
             return (
               '<div class="intent-row">' +
@@ -484,12 +586,11 @@
       : '';
 
     const demain = vie.meteo.demain;
-    const preparer = vie.moment.preparerDemain && demain
+    const preparer = vie.moment.preparerDemain && demain && (demain.lever || demain.coucher)
       ? '<h3 class="section-title">Préparer demain, ' + esc(nomJour(demain.date)) + '</h3>' +
         '<div class="card">' +
-          '<p style="margin:0 0 6px;"><span aria-hidden="true">' + meteoIcone(demain) + '</span> <strong>' + esc(majuscule(nomJour(demain.date))) + '</strong> : ' + esc(demain.resume) +
-            (demain.max !== '' ? ', ' + esc(demain.min) + ' à ' + esc(demain.max) + ' °C' : '') + '.</p>' +
-          (demain.transport ? '<p style="margin:0 0 6px;">Transport suggéré : <strong>' + esc(demain.transport) + '</strong>' + (demain.raison ? ' (' + esc(demain.raison) + ')' : '') + (demain.depart ? ', départ ' + esc(formatHeure(demain.depart)) : '') + '.</p>' : '') +
+
+
           ((demain.lever || demain.coucher)
             ? '<p style="margin:0;">Coucher conseillé ce soir : <strong>' + esc(formatHeure(demain.coucher)) + '</strong>. Lever : <strong>' + esc(formatHeure(demain.lever)) + '</strong>.</p>'
             : '') +
@@ -505,7 +606,7 @@
           (d.intentions.length
             ? '<p class="sub-note" style="margin:0 0 8px;">Intentions du jour : ' + d.intentions.map((i) => esc(i.texte) + ' (' + (i.faite ? esc(i.faite) : 'pas cochée') + ')').join(', ') + '.</p>'
             : '') +
-          '<p style="margin:0;">Ensuite, on pose le téléphone et on prend un livre. 📖</p>' +
+          '<p style="margin:0;">Ensuite, on pose le téléphone et on prend un livre.</p>' +
         '</section>'
       : '';
 
@@ -523,20 +624,20 @@
         '</div>'
       : '';
 
-    return head + penseeHtml + renderDemoBanner() + meteo + soir + action + intentions + saillants + preparer + chiffre +
+    return head + ciel + renderDemoBanner() + meteo + penseeHtml + action + soir + intentions + preparer + chiffre +
       '<p class="sub-note" style="text-align:center;margin-top:18px;">' +
         '<span class="sync-dot ' + (state.syncing ? 'syncing' : '') + '"></span>' +
-        (Api.isLive() ? (state.syncing ? 'Synchronisation...' : 'Connecté à ton Google Sheet') : 'Données de démonstration locales') +
+        (Api.isLive() ? (state.syncing ? 'Synchronisation...' : 'Tes données, dans ton Google Sheet') : 'Données de démonstration locales') +
       '</p>';
   }
 
   function meteoIcone(m) {
     const r = String((m && m.resume) || '').toLowerCase();
-    if (r.indexOf('neige') !== -1) return '🌨️';
-    if (r.indexOf('pluie') !== -1 || r.indexOf('averse') !== -1) return '🌧️';
-    if (r.indexOf('nuag') !== -1 || r.indexOf('couvert') !== -1) return '☁️';
-    if (r.indexOf('soleil') !== -1 || r.indexOf('dégagé') !== -1) return '☀️';
-    return '🌤️';
+    if (r.indexOf('neige') !== -1) return ICO('neige');
+    if (r.indexOf('pluie') !== -1 || r.indexOf('averse') !== -1) return ICO('pluie');
+    if (r.indexOf('nuag') !== -1 || r.indexOf('couvert') !== -1) return ICO('nuage');
+    if (r.indexOf('soleil') !== -1 || r.indexOf('dégagé') !== -1) return ICO('clair');
+    return ICO('eclaircie');
   }
 
   function formatHeure(h) {
@@ -572,7 +673,7 @@
           '<h2 class="topbar-title topbar-title-left">Finances</h2>' +
           '<div class="header-icons">' + talkIcon() + '</div>' +
         '</div>' +
-        '<div class="subtabs subtabs-scroll">' +
+        '<div class="subtabs subtabs-grille">' +
           tabs.map((t) =>
             '<button type="button" class="subtab ' + (state.budgetTab === t.id ? 'active' : '') + '" data-btab="' + t.id + '">' + t.label + '</button>'
           ).join('') +
@@ -592,7 +693,7 @@
       '<div class="list-item ' + (hasDetails ? 'list-item-clickable' : '') + '" ' +
         (hasDetails ? 'data-toggle-exp="' + esc(key) + '"' : '') + '>' +
         '<div class="item-left">' +
-          '<span class="item-icon">' + esc(d.icone) + '</span>' +
+          '<span class="item-icon">' + ICO_DE(d.icone) + '</span>' +
           '<div class="item-text">' +
             '<div class="item-title">' + esc(d.marchand) + (hasDetails ? ' <span class="muted" style="font-size:0.8em;">' + (isOpen ? '▾' : '▸') + ' ' + d.details.length + ' article' + (d.details.length > 1 ? 's' : '') + '</span>' : '') + '</div>' +
             '<div class="item-meta">' + esc(formatDateShort(d.date)) + ' · ' + esc(d.categorie) + '</div>' +
@@ -622,10 +723,10 @@
             : 'Le mois dépasse légèrement tes revenus mensuels.') +
         '</p>' +
         (d.totalPrevusMoisMax > 0
-          ? '<div class="pill-note">🔒 ' + esc(F.formatMoney(d.totalPrevusMoisMax, false)) + ' déjà mis de côté pour ce qui est prévu ce mois-ci</div>'
+          ? '<div class="pill-note">' + ICO('cadenas') + ' ' + esc(F.formatMoney(d.totalPrevusMoisMax, false)) + ' déjà mis de côté pour ce qui est prévu ce mois-ci</div>'
           : '') +
         (d.totalExtrasRecus > 0
-          ? '<div class="pill-note">✨ Inclut ' + esc(F.formatMoney(d.totalExtrasRecus, false)) + ' reçus en extra</div>'
+          ? '<div class="pill-note">' + ICO('etoile') + ' Inclut ' + esc(F.formatMoney(d.totalExtrasRecus, false)) + ' reçus en extra</div>'
           : '') +
       '</div>' +
 
@@ -634,26 +735,26 @@
         : '') +
       renderPayes() +
       (d.doublons.length > 0
-        ? '<div class="card alert-card">⚠️ Doublon possible détecté (' + esc(d.doublons[0].a) + ' / ' + esc(d.doublons[0].b) + ' · ' + esc(F.formatMoney(d.doublons[0].montant, true)) + '). Tu peux demander à Claude de vérifier.</div>'
+        ? '<div class="card alert-card">' + ICO('attention') + ' Doublon possible détecté (' + esc(d.doublons[0].a) + ' / ' + esc(d.doublons[0].b) + ' · ' + esc(F.formatMoney(d.doublons[0].montant, true)) + '). Tu peux demander à Claude de vérifier.</div>'
         : '') +
 
       '<div class="card">' +
         '<div class="list-item">' +
           '<div class="item-left">' +
-            '<span class="item-icon">🏦</span>' +
+            '<span class="item-icon">' + ICO('banque') + '</span>' +
             '<div class="item-text"><div class="item-title">Compte courant</div><div class="item-meta">Dernier solde relevé</div></div>' +
           '</div>' +
           '<div class="item-amount">' + esc(F.formatMoney(d.soldeCourant, false)) + '</div>' +
         '</div>' +
         (d.cartesPerso || []).map((c) =>
-          '<div class="list-item"><div class="item-left"><span class="item-icon">💳</span>' +
+          '<div class="list-item"><div class="item-left"><span class="item-icon">' + ICO('carte') + '</span>' +
             '<div class="item-text"><div class="item-title">' + esc(c.nom) + '</div><div class="item-meta">Solde de la carte, à payer' + (c.date ? ' · relevé du ' + esc(formatDateShort(c.date)) : '') + '</div></div></div>' +
             '<div class="item-amount">' + esc(F.formatMoney(c.aPayer, false)) + '</div></div>'
         ).join('') +
       '</div>' +
 
       (d.aVenir.length > 0
-        ? '<h3 class="section-title">🔮 À venir</h3><div class="card">' +
+        ? '<h3 class="section-title">À venir</h3><div class="card">' +
             d.aVenir.map((p) => {
               const isDep = p.type.toLowerCase().indexOf('dépense') !== -1;
               const range = p.min === p.max
@@ -662,7 +763,7 @@
               return (
                 '<div class="list-item">' +
                   '<div class="item-left">' +
-                    '<span class="item-icon">' + (isDep ? '📌' : '✨') + '</span>' +
+                    '<span class="item-icon">' + (isDep ? ICO('repere') : ICO('etoile')) + '</span>' +
                     '<div class="item-text">' +
                       '<div class="item-title">' + esc(p.description) + '</div>' +
                       '<div class="item-meta">' + esc(formatDateShort(p.date)) + ' · ' + (isDep ? 'Dépense prévue' : 'Entrée à venir') + '</div>' +
@@ -687,7 +788,7 @@
       (showCoussin
         ? '<div class="card">' +
             '<button class="accordion-btn" type="button" data-action="toggle-coussin">' +
-              '<span>🛟 Mon coussin de secours</span>' +
+              '<span>' + ICO('bouee') + ' Mon coussin de secours</span>' +
               '<span>' + (state.coussinOpen ? '▾' : '▸') + '</span>' +
             '</button>' +
             (state.coussinOpen
@@ -713,7 +814,7 @@
   function renderPrets(prets) {
     if (!prets || !prets.length) return '';
     return (
-      '<h3 class="section-title">🤝 Prêts aux amis</h3>' +
+      '<h3 class="section-title">Prêts aux amis</h3>' +
       '<div class="card">' +
         prets.map((p) => {
           const etat = p.solde > 0.004
@@ -742,14 +843,14 @@
       '</div>' +
       (c.rappelCarte ? '<div class="card alert-card">' + esc(c.rappelCarte) + '</div>' : '') +
       (c.carte
-        ? '<div class="card"><div class="list-item"><div class="item-left"><span class="item-icon">💳</span><div class="item-text"><div class="item-title">' + esc(c.carte.nom) + '</div><div class="item-meta">' +
+        ? '<div class="card"><div class="list-item"><div class="item-left"><span class="item-icon">' + ICO('carte') + '</span><div class="item-text"><div class="item-title">' + esc(c.carte.nom) + '</div><div class="item-meta">' +
             (c.carte.echeance ? 'Paiement au plus tard le ' + esc(formatDateShort(c.carte.echeance)) : '') +
             (c.carte.finPeriode ? ' · fin de la période le ' + esc(formatDateShort(c.carte.finPeriode)) : '') +
             (c.carte.notes ? ' · ' + esc(c.carte.notes) : '') +
           '</div></div></div><div class="item-amount">' + esc(F.formatMoney(c.carte.solde, true)) + '</div></div></div>'
         : '') +
       (c.surplus
-        ? '<div class="card"><div class="list-item"><div class="item-left"><span class="item-icon">🫙</span><div class="item-text"><div class="item-title">' + esc(c.surplus.nom) + '</div><div class="item-meta">C\'est à vous deux de décider quoi en faire.</div></div></div><div class="item-amount">' + esc(F.formatMoney(c.surplus.solde, false)) + '</div></div></div>'
+        ? '<div class="card"><div class="list-item"><div class="item-left"><span class="item-icon">' + ICO('pot') + '</span><div class="item-text"><div class="item-title">' + esc(c.surplus.nom) + '</div><div class="item-meta">C\'est à vous deux de décider quoi en faire.</div></div></div><div class="item-amount">' + esc(F.formatMoney(c.surplus.solde, false)) + '</div></div></div>'
         : '') +
       '<h3 class="section-title">Dépenses fixes communes</h3>' +
       '<div class="card">' +
@@ -761,7 +862,7 @@
       '<h3 class="section-title">Ce mois-ci</h3>' +
       '<div class="card">' +
         '<div class="list-item"><span class="muted">Épicerie commune</span><strong>' + esc(F.formatMoney(c.totalEpicerieMois, true)) + '</strong></div>' +
-        (c.depensesMois.length ? c.depensesMois.map((x) => renderExpenseRow(Object.assign({ icone: x.source.toLowerCase().indexOf('carte') !== -1 ? '💳' : '🏦' }, x))).join('') : '<p class="muted" style="margin:0;">Aucune dépense commune ce mois-ci.</p>') +
+        (c.depensesMois.length ? c.depensesMois.map((x) => renderExpenseRow(Object.assign({ icone: x.source.toLowerCase().indexOf('carte') !== -1 ? 'carte' : 'banque' }, x))).join('') : '<p class="muted" style="margin:0;">Aucune dépense commune ce mois-ci.</p>') +
       '</div>'
     );
   }
@@ -829,7 +930,7 @@
         d.budgets.map((b) => (
           '<div class="budget-row" data-edit-budget="' + esc(b.categorie) + '">' +
             '<div class="budget-row-top">' +
-              '<span><strong>' + esc(b.icone) + ' ' + esc(b.categorie) + '</strong></span>' +
+              '<span><strong>' + ICO_DE(b.icone) + ' ' + esc(b.categorie) + '</strong></span>' +
               '<span><strong>' + esc(F.formatMoney(b.depense, false)) + '</strong>' +
                 (b.budget !== null ? ' <span class="muted">/ ' + esc(F.formatMoney(b.budget, false)) + '</span>' : ' <span class="muted">· pas de budget</span>') +
               '</span>' +
@@ -949,7 +1050,7 @@
         .map((cat) =>
           '<div class="card">' +
             '<div class="list-item" style="padding-top:0;">' +
-              '<strong>' + esc(byCat[cat].icone) + ' ' + esc(cat) + '</strong>' +
+              '<strong>' + ICO_DE(byCat[cat].icone) + ' ' + esc(cat) + '</strong>' +
               '<strong>' + esc(F.formatMoney(byCat[cat].total, true)) + '</strong>' +
             '</div>' +
             byCat[cat].rows.map(renderExpenseRow).join('') +
@@ -984,6 +1085,29 @@
     return c ? c.couleur : '#8A9A92';
   }
 
+  /** Type d'un conseil Relation, pour sa couleur. */
+  function typeConseil(statut) {
+    const t = String(statut || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (t.indexOf('cle') === 0) return 'cle';
+    if (t.indexOf('avant') === 0) return 'avant';
+    if (t.indexOf('a dire') === 0) return 'dire';
+    if (t.indexOf('a eviter') === 0) return 'eviter';
+    if (t.indexOf('empathie') === 0) return 'empathie';
+    if (t.indexOf('quotidien') === 0) return 'quotidien';
+    return 'piste';
+  }
+
+  /** Conseils triés par type, avec un titre de couleur au début de chaque groupe. */
+  function groupesConseils(notes) {
+    const ordre = [['cle', 'Clés'], ['avant', 'Avant de parler'], ['dire', 'À dire'], ['eviter', 'À éviter'], ['empathie', 'Empathie'], ['quotidien', 'Au quotidien'], ['piste', 'Pistes']];
+    const out = [];
+    ordre.forEach(function (o) {
+      const g = notes.filter((n) => typeConseil(n.statut) === o[0]);
+      g.forEach((n, i) => out.push(Object.assign({}, n, i === 0 ? { tete: o[0], libelle: o[1], nb: g.length } : {})));
+    });
+    return out;
+  }
+
   function renderAgendaSection() {
     const d = state.dash;
     const now = d.now;
@@ -1000,16 +1124,28 @@
     F.sheetToObjects((state.raw && state.raw['Vue générale']) || []).forEach((r) => {
       vueGen[String(r['ID'] || '').trim()] = String(r['Montrer'] || '').trim().toLowerCase() === 'oui';
     });
-    const dansVueGenerale = (a) => (a.id in vueGen ? vueGen[a.id] : !a.centre);
+    // Le centre et l'horaire de Gabriel restent hors de la vue générale par défaut (demande du 10 déc.)
+    const dansVueGenerale = (a) => (a.id in vueGen ? vueGen[a.id] : !a.centre && a.domaine !== 'Gabriel');
     const items = d.agenda.concat(centreItems).filter((a) => {
       if (filtre === 'tout') return dansVueGenerale(a);
       if (a.centre) return filtre === 'Centre' || filtre === 'Spiritualité';
       return a.domaine === filtre;
     })
       .sort((x, y) => (x.date + (x.heure || '')).localeCompare(y.date + (y.heure || '')));
-    const aVenir = items.filter((a) => a.date >= today && a.date <= limite && a.statut.toLowerCase() !== 'fait');
+    // Un événement d'aujourd'hui dont l'heure de fin est passée disparaît de la liste (demande du 10 déc.)
+    const ici = new Date();
+    const hhmm = String(ici.getHours()).padStart(2, '0') + ':' + String(ici.getMinutes()).padStart(2, '0');
+    const finDe = (a) => {
+      if (/^\d{1,2}:\d{2}/.test(a.fin || '')) return String(a.fin).padStart(5, '0').slice(0, 5);
+      const m = /^(\d{1,2}):(\d{2})/.exec(a.heure || '');
+      if (!m) return '';
+      const t = Math.min(23 * 60 + 59, Number(m[1]) * 60 + Number(m[2]) + 60);
+      return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+    };
+    const termine = (a) => a.date < F.isoOf(ici) || (a.date === F.isoOf(ici) && finDe(a) !== '' && finDe(a) <= hhmm);
+    const aVenir = items.filter((a) => a.date >= today && a.date <= limite && a.statut.toLowerCase() !== 'fait' && !termine(a));
     const plusTard = items.filter((a) => a.date > limite && a.statut.toLowerCase() !== 'fait');
-    const faits = items.filter((a) => a.statut.toLowerCase() === 'fait');
+    const faits = items.filter((a) => a.statut.toLowerCase() === 'fait').reverse();
 
     const parJour = {};
     aVenir.forEach((a) => { (parJour[a.date] = parJour[a.date] || []).push(a); });
@@ -1017,18 +1153,19 @@
     function rowHtml(a, isDone) {
       const annule = a.statut.toLowerCase() === 'annulé';
       if (a.centre) {
-        return '<div class="list-item agenda-item" data-longpress="' + esc(a.id) + '" data-vg="' + (dansVueGenerale(a) ? '1' : '0') + '" style="--dom:#6E5B9A;"><div class="item-left">' +
+        return '<div class="list-item agenda-item" data-longpress="' + esc(a.id) + '" data-vg="' + (dansVueGenerale(a) ? '1' : '0') + '" data-centre-edit="' + esc(a.id) + '" style="--dom:#6E5B9A;"><div class="item-left">' +
           '<span class="item-time">' + esc(formatHeure(a.heure) || '·') + '</span>' +
           '<div class="item-text"><div class="item-title">' + esc(a.titre) + '</div>' +
           '<div class="item-meta"><span class="dom-dot"></span>Centre' + (a.fin ? ', jusqu\'à ' + esc(formatHeure(a.fin)) : '') + (a.notes ? ' · ' + esc(a.notes) : '') + '</div></div></div></div>';
       }
       return (
-        '<div class="list-item agenda-item"' + (a.id ? ' data-longpress="' + esc(a.id) + '" data-vg="' + (dansVueGenerale(a) ? '1' : '0') + '"' : '') + ' style="--dom:' + esc(couleurDomaine(a.domaine)) + ';">' +
+        '<div class="list-item agenda-item"' + (a.id ? ' data-longpress="' + esc(a.id) + '" data-vg="' + (dansVueGenerale(a) ? '1' : '0') + '" data-ev-edit="' + esc(a.id) + '"' : '') + ' style="--dom:' + esc(couleurDomaine(a.domaine)) + ';">' +
           '<div class="item-left">' +
             '<span class="item-time">' + esc(formatHeure(a.heure) || '·') + '</span>' +
             '<div class="item-text">' +
+              (isDone ? '<div class="item-meta">' + esc(V.jourNom(a.date) + ' ' + formatDateShort(a.date)) + '</div>' : '') +
               '<div class="item-title' + (annule || isDone ? ' barre' : '') + '">' + esc(a.titre) + (annule ? ' <span class="muted" style="font-weight:500;">(annulé)</span>' : '') + '</div>' +
-              '<div class="item-meta"><span class="dom-dot"></span>' + esc(a.domaine || 'Sans domaine') + (a.notes ? ' · ' + esc(a.notes) : '') + '</div>' +
+              '<div class="item-meta"><span class="dom-dot"></span>' + esc(a.domaine || 'Sans domaine') + (a.fin && a.heure ? ', ' + esc(formatHeure(a.heure)) + ' à ' + esc(formatHeure(a.fin)) : '') + (a.notes ? ' · ' + esc(a.notes) : '') + '</div>' +
             '</div>' +
           '</div>' +
           (annule ? '' :
@@ -1056,27 +1193,29 @@
 
     const jours = Object.keys(parJour).sort();
     return (
-      pageHeader('Agenda') +
+      pageHeader('Agenda', '<button class="btn-icon" type="button" data-action="actualiser" aria-label="Actualiser" title="Actualiser avec Google Agenda">' + ICO('actualiser') + '</button>') +
       renderDemoBanner() +
       chips +
+      '<div class="next-action-row" style="margin:10px 0;"><button type="button" class="btn-primary btn-small" data-action="ajouter-evenement">＋ Ajouter un événement' + (filtre !== 'tout' ? ' (' + esc(filtre) + ')' : '') + '</button>' +
+        (state.agendaSync ? '<span class="sub-note" style="margin:0;">' + esc(state.agendaSync) + '</span>' : '') + '</div>' +
       (jours.length
         ? jours.map((j) =>
             '<h3 class="section-title">' + esc(j === today ? 'Aujourd\'hui' : (V.jourNom(j) + ' ' + formatDateShort(j))) + '</h3>' +
             '<div class="card">' + parJour[j].map((a) => rowHtml(a, false)).join('') + '</div>'
           ).join('')
         : '<div class="card"><p class="muted" style="margin:0;">' + (filtre === 'Gabriel'
-            ? 'L\'horaire de travail de Gabriel viendra ici. Dis ses quarts à Claude (« Gabriel travaille lundi de 8 h à 16 h »), ou partage son Google Agenda : son identifiant va dans l\'onglet Calendriers, à la ligne Gabriel.'
+            ? 'Aucun quart de Gabriel dans les deux prochaines semaines.'
             : 'Rien dans les deux prochaines semaines.') + '</p></div>') +
       (plusTard.length
         ? '<h3 class="section-title">Plus tard</h3><div class="card">' + plusTard.map((a) => rowHtml(a, false)).join('') + '</div>'
         : '') +
       (faits.length
-        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-done"><span>Faits (' + faits.length + ')</span><span>' + (state.agendaShowDone ? '▾' : '▸') + '</span></button>' +
+        ? '<div class="card"><button class="accordion-btn" type="button" data-action="toggle-done"><span>Archive : faits (' + faits.length + ')</span><span>' + (state.agendaShowDone ? '▾' : '▸') + '</span></button>' +
             (state.agendaShowDone ? '<div class="accordion-body">' + faits.map((a) => rowHtml(a, true)).join('') + '</div>' : '') +
           '</div>'
         : '') +
-      '<p class="sub-note">Appui long sur un événement : l\'ajouter à la vue générale ou l\'en retirer.</p>' +
-      '<p class="sub-note">Un labo qui bouge ou qui est annulé : dis-le simplement à Claude (« labo de jeudi annulé »). Les rendez-vous ne bougent qu\'avec ton accord.</p>'
+      '<p class="sub-note">Toucher un événement : le modifier. Appui long : l\'ajouter à la vue générale ou l\'en retirer. ✓ : fait, il part dans l\'archive.</p>' +
+      '<p class="sub-note">Les agendas sont synchronisés avec Google Agenda : ce que tu ajoutes ou modifies ici y est aussi.</p>'
     );
   }
 
@@ -1141,19 +1280,19 @@
 
   /* ---- 5. MOI ---- */
   const MOI_ITEMS = [
-    { id: 'spiritualite', icon: '🪷', titre: 'Spiritualité', sub: 'Méditation, citations exactes, centre' },
-    { id: 'sport', icon: '🧗', titre: 'Sport', sub: 'Escalade, exercices au travail, yoga' },
-    { id: 'alimentation', icon: '🥕', titre: 'Alimentation', sub: 'Plan de la semaine, épicerie, répertoire' },
-    { id: 'journal', icon: '📓', titre: 'Journal des intentions', sub: 'Les intentions et leur suite' },
-    { id: 'bilans', icon: '📅', titre: 'Calendrier des bilans', sub: 'Le résumé de chaque bilan du soir' },
-    { id: 'sante', icon: '🌙', titre: 'Sommeil et écrans', sub: 'Observations factuelles' },
-    { id: 'relation', icon: '🤝', titre: 'Relation', sub: 'Section discrète' }
+    { id: 'spiritualite', icon: ICO('ondes', 'ic-lg'), titre: 'Spiritualité', sub: 'Méditation, citations exactes, centre' },
+    { id: 'sport', icon: ICO('montagne', 'ic-lg'), titre: 'Sport', sub: 'Escalade, exercices au travail, yoga' },
+    { id: 'alimentation', icon: ICO('carotte', 'ic-lg'), titre: 'Alimentation', sub: 'Plan de la semaine, épicerie, répertoire' },
+    { id: 'journal', icon: ICO('plume', 'ic-lg'), titre: 'Journal des intentions', sub: 'Les intentions et leur suite' },
+    { id: 'bilans', icon: ICO('phases', 'ic-lg'), titre: 'Calendrier des bilans', sub: 'Le résumé de chaque bilan du soir' },
+    { id: 'sante', icon: ICO('croissant', 'ic-lg'), titre: 'Sommeil et écrans', sub: 'Observations factuelles' },
+    { id: 'relation', icon: ICO('liens', 'ic-lg'), titre: 'Relation', sub: 'Section discrète' }
   ];
 
   function renderMoiSection() {
     if (state.moiTab) return renderMoiSub(state.moiTab);
     return (
-      pageHeader('Moi', '<button class="btn-icon" type="button" data-action="open-settings" aria-label="Paramètres">⚙️</button>') +
+      pageHeader('Moi', '<button class="btn-icon" type="button" data-action="open-settings" aria-label="Paramètres">' + ICO('reglages') + '</button>') +
       renderDemoBanner() +
       '<div class="card">' +
         MOI_ITEMS.map((it) =>
@@ -1166,7 +1305,7 @@
           '</button>'
         ).join('') +
       '</div>' +
-      '<button type="button" class="btn-secondary" data-action="open-settings" style="width:100%;">⚙️ Paramètres</button>'
+      '<button type="button" class="btn-secondary" data-action="open-settings" style="width:100%;">' + ICO('reglages') + ' Paramètres</button>'
     );
   }
 
@@ -1181,14 +1320,31 @@
   }
 
   /** Charge une photo de repas en arrière-plan, puis redessine. */
-  function photoStyle(fileId) {
+  /** charger : lire la photo dans le Drive si elle n'est pas encore gardée (fiche ouverte, ou bouton « Charger les photos »). */
+  function photoStyle(fileId, charger) {
     const url = state.photos[fileId];
     if (url) return 'background-image:url(\'' + url.replace(/'/g, '%27') + '\');';
-    if (state.photos[fileId] === undefined) {
-      state.photos[fileId] = null;
-      Api.fetchPhoto(fileId).then((u) => { if (u) { state.photos[fileId] = u; render(); } });
+    const cle = fileId + (charger ? '|c' : '');
+    if (!photoStyle.demandes[cle]) {
+      photoStyle.demandes[cle] = true;
+      Api.fetchPhoto(fileId, !!charger).then((u) => { if (u) { state.photos[fileId] = u; } render(); });
     }
     return '';
+  }
+  photoStyle.demandes = {};
+  async function chargerToutesPhotos() {
+    const liste = state.vie.alimentation.repas.filter((r) => r.photo && !state.photos[r.photo]);
+    let n = 0, ok = 0;
+    for (const r of liste) {
+      n++;
+      state.photosProgres = 'Photos : ' + n + ' / ' + liste.length;
+      render();
+      const u = await Api.fetchPhoto(r.photo, true);
+      if (u) { state.photos[r.photo] = u; ok++; }
+      else if (n <= 2 && Api.erreurPhoto(r.photo)) { state.photosProgres = 'Arrêté : ' + Api.erreurPhoto(r.photo); render(); return; }
+    }
+    state.photosProgres = ok + ' photo' + (ok > 1 ? 's' : '') + ' chargée' + (ok > 1 ? 's' : '') + '.';
+    render();
   }
 
   function renderFicheRepas(r) {
@@ -1199,7 +1355,8 @@
         '<div class="header-icons">' + talkIcon() + '</div>' +
       '</div></header>' +
       renderDemoBanner() +
-      (r.photo ? '<div class="fiche-photo" style="' + photoStyle(r.photo) + '"></div>' : '') +
+      (r.photo ? '<div class="fiche-photo" style="' + photoStyle(r.photo, true) + '"></div>' +
+        (!state.photos[r.photo] && Api.erreurPhoto(r.photo) ? '<p class="sub-note">Photo pas chargée : ' + esc(Api.erreurPhoto(r.photo)) + '</p>' : '') : '') +
       '<div class="card">' +
         '<h3 style="margin:0 0 4px;">' + esc(r.nom) + '</h3>' +
         (r.description ? '<p class="sub-note" style="margin:0 0 8px;">' + esc(r.description) + '</p>' : '') +
@@ -1208,7 +1365,7 @@
         '<p class="card-label" style="margin-top:12px;">Étapes</p>' +
         (r.etapes.length ? '<ol class="fiche-liste">' + r.etapes.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ol>' : vide('Pas d\'étapes notées (pas toujours nécessaire).')) +
         (r.notes ? '<p class="sub-note" style="margin:10px 0 0;">' + esc(r.notes) + '</p>' : '') +
-        '<div class="modal-actions"><button type="button" class="btn-secondary" data-edit-repas="' + esc(r.id) + '">✏️ Modifier la fiche</button></div>' +
+        '<div class="modal-actions"><button type="button" class="btn-secondary" data-edit-repas="' + esc(r.id) + '">' + ICO('crayon') + ' Modifier la fiche</button></div>' +
       '</div>' +
       (r.aAnalyser ? '<p class="sub-note">Cette photo n\'est pas encore décrite. Claude pourra proposer les ingrédients quand tu le lui demanderas ; tu pourras les corriger ici.</p>' : '')
     );
@@ -1240,6 +1397,18 @@
       closeModal();
       await runMutation('setRepas', payload, 'Fiche enregistrée');
     };
+  }
+
+  let cuisine = null;
+  function cuisineMod() {
+    if (!cuisine) {
+      cuisine = window.Cuisine.creer({
+        state: state, ICO: ICO, Api: Api, render: render, runMutation: runMutation, openModal: openModal, closeModal: closeModal,
+        showToast: showToast, photoStyle: photoStyle, setData: setData, vide: vide, talkIcon: talkIcon, renderDemoBanner: renderDemoBanner
+      });
+      window.addEventListener('popstate', () => { try { cuisine.fermerCuisine(); } catch (_) {} });
+    }
+    return cuisine;
   }
 
   function vide(t) { return '<p class="muted" style="margin:0;">' + esc(t) + '</p>'; }
@@ -1293,7 +1462,24 @@
       const ligneCentre = (c) => '<div class="list-item"><div class="item-text"><div class="item-title">' + esc(c.titre) + '</div>' +
         '<div class="item-meta">' + esc(majuscule(c.jour)) + ' ' + esc(formatDateShort(c.date)) + (c.debut ? ', ' + esc(formatHeure(c.debut)) + (c.fin ? ' à ' + esc(formatHeure(c.fin)) : '') : '') +
         (c.prix ? ' · ' + esc(c.prix) : '') + (c.notes ? ' · ' + esc(c.notes) : '') + '</div></div></div>';
+      const aujS = F.isoOf(state.dash.now);
+      const objs = F.sheetToObjects((state.raw && state.raw['Objectifs spirituels']) || [])
+        .map((o) => ({ id: String(o['ID'] || ''), type: String(o['Type'] || ''), texte: String(o['Objectif'] || ''), faitLe: String(o['Fait le'] || '').slice(0, 10), statut: String(o['Statut'] || '') }))
+        .filter((o) => o.texte && o.statut !== 'Retiré');
+      const ligneObj = (o) => {
+        const fait = o.type === 'Quotidien' ? o.faitLe === aujS : o.statut === 'Atteint';
+        return '<div class="list-item"><button type="button" class="epicerie-item ' + (fait ? 'coche' : '') + '" style="flex:1;" data-obj="' + esc(o.id) + '" data-obj-type="' + esc(o.type) + '" aria-pressed="' + fait + '">' +
+          (fait ? ICO('cochee') : ICO('case')) + ' ' + esc(o.texte) + '</button>' +
+          '<button type="button" class="btn-ghost btn-mini" data-obj-retirer="' + esc(o.id) + '" aria-label="Enlever">' + ICO('fermer') + '</button></div>';
+      };
+      const quot = objs.filter((o) => o.type === 'Quotidien'), glob = objs.filter((o) => o.type !== 'Quotidien');
       body =
+        '<h3 class="section-title">Objectifs du jour</h3>' +
+        '<div class="card">' + (quot.length ? quot.map(ligneObj).join('') : vide('Aucun objectif quotidien pour l\'instant.')) +
+          '<p class="sub-note" style="margin:8px 0 0;">Les cases se décochent d\'elles-mêmes chaque matin.</p></div>' +
+        '<h3 class="section-title">Objectifs globaux</h3>' +
+        '<div class="card">' + (glob.length ? glob.map(ligneObj).join('') : vide('Aucun objectif global pour l\'instant.')) + '</div>' +
+        '<div class="next-action-row" style="margin:0 0 14px;"><button type="button" class="btn-secondary btn-small" data-action="ajouter-objectif">＋ Ajouter un objectif</button></div>' +
         '<h3 class="section-title">Méditation cette semaine</h3>' +
         '<div class="card">' +
           (sp.semaine.length ? sp.semaine.map((m) =>
@@ -1337,36 +1523,8 @@
     } else if (id === 'alimentation') {
       const al = v.alimentation;
       const fiche = state.repasOuvert && al.repas.find((x) => x.id === state.repasOuvert);
-      if (fiche) return renderFicheRepas(fiche);
-      body =
-        '<h3 class="section-title">Plan de la semaine</h3>' +
-        '<div class="card">' +
-          (al.plan.length ? al.plan.map((p) => '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(p.jour) + ' : ' + esc(p.repas) + '</div>' + (p.notes ? '<div class="item-meta">' + esc(p.notes) + '</div>' : '') + '</div></div>').join('') : vide('Pas encore de plan pour la semaine.')) +
-        '</div>' +
-        '<h3 class="section-title">Liste d\'épicerie' + (al.restants ? ' (' + al.restants + ' à prendre)' : '') + '</h3>' +
-        (Object.keys(al.magasins).length ? Object.keys(al.magasins).map((mag) =>
-          '<div class="card"><p class="card-label">' + esc(mag) + '</p>' +
-            Object.keys(al.magasins[mag]).map((rayon) =>
-              '<p class="rayon">' + esc(rayon) + '</p>' +
-              al.magasins[mag][rayon].map((a) =>
-                '<button type="button" class="epicerie-item ' + (a.coche ? 'coche' : '') + '" data-epicerie="' + esc(a.id) + '" aria-pressed="' + a.coche + '">' +
-                  (a.coche ? '☑' : '☐') + ' ' + esc(a.article) + (a.nouveaute ? ' <span class="muted">· découverte</span>' : '') +
-                '</button>'
-              ).join('')
-            ).join('') +
-          '</div>'
-        ).join('') : '<div class="card">' + vide('La liste est vide.') + '</div>') +
-        '<h3 class="section-title">Répertoire des repas</h3>' +
-        (al.repas.length
-          ? '<div class="repas-grid">' + al.repas.map((r) =>
-              '<button type="button" class="repas-tile" data-repas="' + esc(r.id) + '">' +
-                (r.photo ? '<span class="repas-photo" style="' + photoStyle(r.photo) + '"></span>' : '<span class="repas-photo repas-photo-vide">🍲</span>') +
-                '<span class="repas-nom">' + esc(r.nom) + '</span>' +
-                (r.aAnalyser ? '<span class="repas-badge">à décrire</span>' : '') +
-              '</button>'
-            ).join('') + '</div>'
-          : '<div class="card">' + vide('Le répertoire se remplit avec chaque repas réussi.') + '</div>') +
-        '<p class="sub-note">Aliments entiers en base, canadien et de saison quand c\'est possible. La comparaison des circulaires reste à vérifier.</p>';
+      if (fiche) return cuisineMod().rendreFiche(fiche.id);
+      body = cuisineMod().rendre();
     } else if (id === 'journal') {
       const jr = v.journal;
       body =
@@ -1401,6 +1559,8 @@
             '<div class="list-item"><div class="item-text"><div class="item-title" style="font-weight:500;">' + esc(majuscule(x.jour)) + ' : ' + esc(Math.floor(x.minutes / 60) + ' h ' + String(Math.round(x.minutes % 60)).padStart(2, '0')) + '</div>' +
             '<div class="item-meta">' + [x.deverrouillages ? x.deverrouillages + ' déverrouillages' : '', x.derniere ? 'dernière utilisation ' + esc(formatHeure(x.derniere)) : '', x.applis ? esc(x.applis) : ''].filter(Boolean).join(' · ') + '</div></div></div>'
           ).join('') : vide('Les données de StayFree apparaîtront ici après le premier export.')) +
+          '<div class="next-action-row" style="margin-top:10px;"><button type="button" class="btn-secondary btn-small" id="relire-stayfree">' + ICO('actualiser') + ' Relire l\'export StayFree</button></div>' +
+          '<p class="sub-note" style="margin:6px 0 0;">L\'app lit le dernier fichier du dossier Drive « Données téléphone ».</p>' +
         '</div>' +
         '<h3 class="section-title">Programmation cette semaine</h3>' +
         '<div class="card">' +
@@ -1413,8 +1573,9 @@
         '<div class="card">' +
           '<button class="accordion-btn" type="button" data-action="toggle-relation"><span>Notes (' + rl.notes.length + ')</span><span>' + (state.relationOpen ? '▾' : '▸') + '</span></button>' +
           (state.relationOpen
-            ? '<div class="accordion-body">' + (rl.notes.length ? rl.notes.map((n) =>
-                '<div class="relation-note"><p class="item-meta" style="margin:0;">' + esc(n.voix) + ', ' + esc(formatDateShort(n.date)) + (n.statut ? ' · ' + esc(n.statut) : '') + '</p>' +
+            ? '<div class="accordion-body"><p class="legende-conseils">' + [['cle', 'Clé'], ['avant', 'Avant de parler'], ['dire', 'À dire'], ['eviter', 'À éviter'], ['empathie', 'Empathie'], ['quotidien', 'Quotidien'], ['piste', 'Piste']].map((x) => '<span class="relation-note-leg" data-type="' + x[0] + '">' + x[1] + '</span>').join('') + '</p>' + (rl.notes.length ? groupesConseils(rl.notes).map((n) => (n.tete ? '<p class="tete-conseils" data-type="' + n.tete + '">' + esc(n.libelle) + ' (' + n.nb + ')</p>' : '') +
+                '<div class="relation-note" data-type="' + esc(typeConseil(n.statut)) + '"><p class="item-meta" style="margin:0;">' +
+                  (n.statut ? '<span class="type-conseil">' + esc(n.statut) + '</span> ' : '') + esc(n.voix) + ', ' + esc(formatDateShort(n.date)) + '</p>' +
                 '<p style="margin:4px 0;">' + esc(n.texte) + '</p>' +
                 (n.reformulation ? '<p class="sub-note" style="margin:0;">' + esc(n.reformulation) + '</p>' : '') + '</div>'
               ).join('') : vide('Aucune note.')) + '</div>'
@@ -1430,10 +1591,10 @@
     const cfg = Api.loadConfig();
     const reg = state.dash.reglages || {};
     const themes = [
-      { id: 'sauge', label: '🌿 Sauge' },
-      { id: 'lavande', label: '🌸 Lavande' },
-      { id: 'sable', label: '🌾 Sable' },
-      { id: 'ocean', label: '🌊 Océan' }
+      { id: 'foret', label: 'Forêt' },
+      { id: 'lac', label: 'Lac' },
+      { id: 'terre', label: 'Terre' },
+      { id: 'ardoise', label: 'Ardoise' }
     ];
 
     return (
@@ -1448,7 +1609,7 @@
         '<p class="card-label">Couleur</p>' +
         '<div class="chips">' +
           themes.map((t) =>
-            '<button type="button" class="chip ' + ((reg.theme || 'sauge') === t.id ? 'active' : '') + '" data-set-theme="' + t.id + '">' + t.label + '</button>'
+            '<button type="button" class="chip ' + ((({ sauge: 'foret', ocean: 'lac', sable: 'terre', lavande: 'ardoise' })[reg.theme] || reg.theme || 'foret') === t.id ? 'active' : '') + '" data-set-theme="' + t.id + '">' + t.label + '</button>'
           ).join('') +
         '</div>' +
         '<p class="card-label" style="margin-top:12px;">Taille du texte</p>' +
@@ -1456,31 +1617,53 @@
           '<button type="button" class="chip ' + ((reg.taille_texte || 'normal') === 'normal' ? 'active' : '') + '" data-set-text="normal">Normal</button>' +
           '<button type="button" class="chip ' + (reg.taille_texte === 'grand' ? 'active' : '') + '" data-set-text="grand">Plus grand</button>' +
         '</div>' +
-        '<p class="card-label" style="margin-top:12px;">Thème sombre le soir (dès ' + esc(state.vie.moment.heureRoutine) + ')</p>' +
+        '<p class="card-label" style="margin-top:12px;">Nuit plus profonde le soir (dès ' + esc(state.vie.moment.heureRoutine) + ')</p>' +
         '<div class="chips">' +
           '<button type="button" class="chip ' + ((reg.theme_soir || 'auto') !== 'non' ? 'active' : '') + '" data-set-soir="auto">Automatique</button>' +
           '<button type="button" class="chip ' + (reg.theme_soir === 'non' ? 'active' : '') + '" data-set-soir="non">Jamais</button>' +
         '</div>' +
       '</div>' +
 
+      (function () {
+        const eb = Api.etatBase();
+        const live = Api.isLive();
+        let etat;
+        if (!live) etat = 'Pas connecté : l\'app montre la démo fictive.';
+        else if (eb.erreur && !eb.pret) etat = 'Pas joint : ' + eb.erreur;
+        else if (!eb.pret) etat = 'Chargement de tes données...';
+        else etat = 'Connecté : ' + eb.onglets + ' onglets lus dans ton Google Sheet.';
+        return '<div class="card">' +
+          '<h3 style="margin:0 0 8px;">Tes données</h3>' +
+          '<p class="sub-note" style="margin:0 0 12px;">Elles sont dans ton Google Sheet « Mon plein potentiel – données », lues et écrites par ton script Google. Chaque changement est enregistré tout de suite.</p>' +
+          '<p style="margin:0 0 12px;">' + esc(etat) + '</p>' +
+          (function () {
+            const ec = Api.etatCommun ? Api.etatCommun() : null;
+            if (!ec) return '';
+            const quand = ec.maj ? new Date(ec.maj).toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) : '';
+            return '<p class="sub-note" style="margin:0 0 6px;">Partagé avec ' + esc(reg.nom_partenaire || 'ton partenaire') + ' par le Google Sheet « Commun » : Alimentation, Finances commun, Relation et Centre.</p>' +
+              '<p style="margin:0 0 12px;">' + esc(ec.erreur || (ec.actif ? 'Commun à jour' + (quand ? ' (lu à ' + quand + ')' : '') + '.' : 'Commun pas encore relié (voir id_sheet_commun dans Réglages).')) + '</p>';
+          })() +
+          '<div class="modal-actions">' +
+            (live ? '<button type="button" class="btn-secondary" id="btn-go-demo">Voir la démo</button>'
+                  : ((cfg.url && cfg.token) ? '<button type="button" class="btn-primary" id="btn-go-live">Revenir à mes données</button>' : '') +
+                    '<button type="button" class="btn-secondary" id="btn-reset-demo">Réinitialiser démo</button>') +
+          '</div>' +
+        '</div>';
+      })() +
+
       '<div class="card">' +
-        '<h3 style="margin:0 0 8px;">Connexion au Google Sheet</h3>' +
-        '<p class="sub-note" style="margin:0 0 12px;">À configurer une seule fois lors de l\'installation (fonctionne même avec plusieurs comptes Google sur le téléphone).</p>' +
+        '<h3 style="margin:0 0 8px;">Connexion au script Google</h3>' +
+        '<p class="sub-note" style="margin:0 0 12px;">Le plus simple : ouvre le lien magique (menu Mon plein potentiel du Sheet). Sinon, colle les deux infos ici.</p>' +
         '<div class="field">' +
-          '<label for="cfg-url">Adresse du script Apps Script (finit par /exec)</label>' +
+          '<label for="cfg-url">Adresse du script (finit par /exec)</label>' +
           '<input id="cfg-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" value="' + esc(cfg.url || '') + '">' +
         '</div>' +
         '<div class="field">' +
-          '<label for="cfg-token">Clé secrète (depuis le menu ☀️ Mon plein potentiel du Sheet)</label>' +
+          '<label for="cfg-token">Clé secrète</label>' +
           '<input id="cfg-token" type="password" placeholder="Clé secrète" value="' + esc(cfg.token || '') + '">' +
         '</div>' +
-        '<div class="modal-actions">' +
-          '<button type="button" class="btn-primary" id="btn-connect">Tester et connecter</button>' +
-          (Api.isLive()
-            ? '<button type="button" class="btn-secondary" id="btn-go-demo">Mode démo</button>'
-            : '<button type="button" class="btn-secondary" id="btn-reset-demo">Réinitialiser démo</button>') +
-        '</div>' +
-        '<p class="sub-note" style="margin:12px 0 0;">Ne partage jamais le lien magique ni une capture de cette page : la clé y figure.</p>' +
+        '<div class="modal-actions"><button type="button" class="btn-primary" id="btn-connect">Tester et connecter</button></div>' +
+        '<p class="sub-note" style="margin:12px 0 0;">Ne partage jamais le lien magique ni une capture de cette carte : la clé y figure.</p>' +
       '</div>'
     );
   }
@@ -1491,10 +1674,13 @@
   function openModal(html) {
     document.getElementById('modal-card').innerHTML = html;
     document.getElementById('modal-backdrop').classList.remove('hidden');
+    document.body.classList.add('modal-ouverte');
+    document.getElementById('modal-backdrop').scrollTop = 0;
   }
 
   function closeModal() {
     document.getElementById('modal-backdrop').classList.add('hidden');
+    document.body.classList.remove('modal-ouverte');
   }
 
   function openDetteModal() {
@@ -1547,7 +1733,7 @@
     const item = state.dash.budgets.find((b) => b.categorie === categorie);
     if (!item) return;
     openModal(
-      '<h3 style="margin:0 0 10px;">' + esc(item.icone) + ' Budget ' + esc(item.categorie) + '</h3>' +
+      '<h3 style="margin:0 0 10px;">' + ICO_DE(item.icone) + ' Budget ' + esc(item.categorie) + '</h3>' +
       '<div class="field">' +
         '<label for="mod-bud-val">Montant par mois ($)</label>' +
         '<input id="mod-bud-val" type="number" inputmode="decimal" min="0" step="1" value="' + (item.budget !== null ? item.budget : '') + '" placeholder="Ex. 350">' +
@@ -1575,7 +1761,7 @@
     const item = state.dash.fixes.find((f) => f.id === idOrNom || f.nom === idOrNom);
     if (!item) return;
     openModal(
-      '<h3 style="margin:0 0 10px;">📌 ' + esc(item.nom) + '</h3>' +
+      '<h3 style="margin:0 0 10px;">' + esc(item.nom) + '</h3>' +
       '<div class="field">' +
         '<label for="mod-fix-val">Montant avant taxes ($)</label>' +
         '<input id="mod-fix-val" type="number" inputmode="decimal" min="0" step="0.01" value="' + item.montantHT + '">' +
@@ -1600,6 +1786,226 @@
       const taux = Number(document.getElementById('mod-fix-tax').value);
       closeModal();
       await runMutation('setFixe', { id: item.id, nom: item.nom, montant: val, tauxTaxe: taux }, 'Dépense fixe mise à jour');
+    };
+  }
+
+  /* ---- Google Agenda ---- */
+  const ENTETES_AGENDA = ['ID', 'Date', 'Heure', 'Titre', 'Statut', 'Notes', 'Domaine', 'Fin', 'Calendrier'];
+  function calendrierDe(domaine) {
+    const c = F.sheetToObjects((state.raw && state.raw['Calendriers']) || []).find((x) => String(x['Domaine']) === domaine);
+    const id = c ? String(c['ID calendrier'] || '').trim() : '';
+    return !id || id === 'principal' ? 'primary' : id;
+  }
+  function hhmm(dt) { const m = /T(\d{2}:\d{2})/.exec(String(dt || '')); return m ? m[1] : ''; }
+  /* StayFree : l'app lit le dernier export déposé dans le dossier Drive « Données téléphone »
+     et met à jour l'onglet Écrans (une ligne par jour). Relu au plus toutes les 3 heures, ou quand le fichier change. */
+  const DOSSIER_ECRANS = ''; // le script Google lit le dossier indiqué dans Réglages (dossier_ecrans)
+  let ecransEnCours = false;
+  async function syncEcrans(force) {
+    if (ecransEnCours || !Api.isLive() || !window.StayFree || !Api.outil) return;
+    ecransEnCours = true;
+    try {
+      const dossier = String((state.dash && state.dash.reglages && state.dash.reglages.dossier_ecrans) || DOSSIER_ECRANS).trim();
+      const ref = Api.dbDoc('cache/stayfree');
+      let deja = null;
+      try { const sn = ref && await ref.get(); deja = sn && sn.exists ? sn.data() : null; } catch (_) {}
+      if (!force && deja && Date.now() - Number(deja.verifie || 0) < 3 * 3600000) return;
+      const res = await Api.outil('Google Drive', 'search_files', {
+        query: "'" + dossier.replace(/'/g, '') + "' in ancestors and trashed = false and (mimeType contains 'csv' or mimeType contains 'text' or mimeType contains 'spreadsheet' or mimeType contains 'excel')",
+        orderBy: 'modifiedTime desc', pageSize: 5, excludeContentSnippets: true
+      });
+      const f = ((res && res.files) || [])[0];
+      if (!f) { if (ref) await ref.set(Object.assign({}, deja || {}, { verifie: Date.now(), etat: 'aucun fichier' })); return; }
+      if (!force && deja && deja.id === f.id && deja.modif === f.modifiedTime) { await ref.set(Object.assign({}, deja, { verifie: Date.now() })); return; }
+      const contenu = await Api.outil('Google Drive', 'read_file_content', { fileId: f.id });
+      const jours = window.StayFree.lire((contenu && (contenu.fileContent || contenu.content || contenu.text)) || '');
+      if (!jours.length) {
+        if (ref) await ref.set({ id: f.id, modif: f.modifiedTime, verifie: Date.now(), etat: 'format non reconnu', titre: String(f.title || '') });
+        return;
+      }
+      const entetes = ['Date', 'Minutes', 'Déverrouillages', 'Applis principales', 'Dernière utilisation', 'Source'];
+      const anciennes = ((state.raw && state.raw['Écrans']) || []).slice(1);
+      const h0 = ((state.raw && state.raw['Écrans']) || [entetes])[0];
+      const parDate = {};
+      anciennes.forEach((r) => { const o = {}; h0.forEach((k, i) => { o[k] = r[i]; }); parDate[String(o['Date'] || '').slice(0, 10)] = o; });
+      jours.forEach((j) => {
+        const o = parDate[j.date] || {};
+        parDate[j.date] = { 'Date': j.date, 'Minutes': j.minutes, 'Déverrouillages': j.deverrouillages !== null ? j.deverrouillages : (o['Déverrouillages'] || ''),
+          'Applis principales': j.applis || o['Applis principales'] || '', 'Dernière utilisation': o['Dernière utilisation'] || '', 'Source': 'StayFree' };
+      });
+      const lignes = [entetes].concat(Object.keys(parDate).filter(Boolean).sort().map((d) => entetes.map((k) => parDate[d][k] !== undefined ? parDate[d][k] : '')));
+      await Api.mutate('remplacerOnglet', { onglet: 'Écrans', lignes: lignes });
+      if (ref) await ref.set({ id: f.id, modif: f.modifiedTime, verifie: Date.now(), etat: jours.length + ' jours lus', titre: String(f.title || '') });
+      if (force) showToast('✓ Temps d\'écran mis à jour (' + jours.length + ' jours)');
+    } catch (e) {
+      try { console.warn('[MPP StayFree]', e); } catch (_) {}
+      if (force) showToast('Le fichier StayFree n\'a pas pu être lu.');
+    } finally { ecransEnCours = false; }
+  }
+
+  async function syncAgenda(silencieux) {
+    if (!Api.isLive() || !state.raw) return;
+    const n = state.dash.now;
+    const debut = F.isoOf(new Date(n.getFullYear(), n.getMonth(), n.getDate() - 30)) + 'T00:00:00';
+    const fin = F.isoOf(new Date(n.getFullYear(), n.getMonth(), n.getDate() + 120)) + 'T00:00:00';
+    const cals = {};
+    F.sheetToObjects(state.raw['Calendriers'] || []).forEach((c) => {
+      const dom = String(c['Domaine'] || '').trim(), id = String(c['ID calendrier'] || '').trim();
+      if (dom && id) cals[id === 'principal' ? 'primary' : id] = cals[id === 'principal' ? 'primary' : id] || dom;
+    });
+    if (!cals.primary) cals.primary = 'Personnel';
+    state.agendaSync = 'Synchronisation avec Google Agenda…';
+    if (!silencieux) render();
+    try {
+      const anciens = {};
+      F.sheetToObjects(state.raw['Agenda'] || []).forEach((a) => { anciens[String(a['ID'])] = a; });
+      const lignes = [ENTETES_AGENDA];
+      const vus = {};
+      for (const calId of Object.keys(cals)) {
+        const evs = await Api.listerEvenements(calId, debut, fin);
+        evs.forEach((ev) => {
+          if (!ev || !ev.id || ev.status === 'cancelled') return;
+          const id = 'GA-' + ev.id;
+          if (vus[id]) return; vus[id] = true;
+          const desc = String(ev.description || '').replace(/<[^>]+>/g, ' ');
+          const tag = /\[Domaine\s*:\s*([^\]]+)\]/i.exec(desc);
+          const date = ev.start && (ev.start.date || String(ev.start.dateTime || '').slice(0, 10));
+          const ancien = anciens[id] || {};
+          lignes.push([id, date || '', ev.start && ev.start.dateTime ? hhmm(ev.start.dateTime) : '', String(ev.summary || '(sans titre)'),
+            ancien['Statut'] || 'À faire', desc.replace(/\[Domaine\s*:[^\]]*\]\s*/i, '').trim(),
+            tag ? tag[1].trim() : cals[calId], ev.end && ev.end.dateTime ? hhmm(ev.end.dateTime) : '', calId]);
+        });
+      }
+      // On garde l'archive des événements plus anciens que la fenêtre lue.
+      Object.keys(anciens).forEach((id) => {
+        const a = anciens[id];
+        if (!vus[id] && String(a['Date'] || '') < debut.slice(0, 10)) lignes.push(ENTETES_AGENDA.map((k) => a[k] !== undefined ? a[k] : ''));
+      });
+      const avant = JSON.stringify(state.raw['Agenda'] || []);
+      if (JSON.stringify(lignes) !== avant) {
+        const data = await Api.mutate('remplacerOnglet', { onglet: 'Agenda', lignes: lignes });
+        setData(data);
+      }
+      state.agendaSync = '';
+    } catch (e) {
+      state.agendaSync = 'Google Agenda pas joint (' + ((e && (e.code || e.message)) || 'erreur') + ').';
+    }
+    render();
+  }
+  async function actualiser() {
+    showToast('Actualisation…');
+    horaireMeteoA = 0;
+    completerMeteoMoments();
+    if (Api.chargerCommun) await Api.chargerCommun();
+    await syncAgenda(false);
+    showToast('✓ Données actualisées');
+  }
+
+  function champsEvenement(ev) {
+    const doms = state.vie.calendriers.map((c) => c.domaine).filter((x) => x !== 'Centre');
+    if (doms.indexOf(ev.domaine) === -1 && ev.domaine) doms.push(ev.domaine);
+    return '<div class="field"><label for="ev-titre">Titre</label><input id="ev-titre" type="text" maxlength="200" value="' + esc(ev.titre || '') + '"></div>' +
+      '<div class="field"><label for="ev-date">Date</label><input id="ev-date" type="date" value="' + esc(ev.date || '') + '"></div>' +
+      '<div class="field" style="display:flex;gap:8px;"><div style="flex:1;"><label for="ev-debut">Début</label><input id="ev-debut" type="time" value="' + esc(ev.heure || '') + '"></div>' +
+        '<div style="flex:1;"><label for="ev-fin">Fin</label><input id="ev-fin" type="time" value="' + esc(ev.fin || '') + '"></div></div>' +
+      '<p class="sub-note" style="margin:-4px 0 8px;">Sans heure : toute la journée.</p>' +
+      '<div class="field"><label for="ev-dom">Agenda</label><select id="ev-dom">' + doms.map((x) => '<option' + (x === ev.domaine ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label for="ev-notes">Notes</label><input id="ev-notes" type="text" maxlength="1000" value="' + esc(ev.notes || '') + '"></div>';
+  }
+  function lireChampsEvenement() {
+    const v = (id) => document.getElementById(id).value.trim();
+    return { titre: v('ev-titre'), date: v('ev-date'), heure: v('ev-debut'), fin: v('ev-fin'), domaine: v('ev-dom'), notes: v('ev-notes') };
+  }
+  function versGoogle(e) {
+    const ajout = (iso) => { const p = iso.split('-').map(Number); return F.isoOf(new Date(p[0], p[1] - 1, p[2] + 1)); };
+    let debut, fin, allDay = false;
+    if (e.heure) {
+      debut = e.date + 'T' + e.heure + ':00';
+      let f = e.fin;
+      if (!f || f <= e.heure) { const h = Number(e.heure.slice(0, 2)) + 1; f = (h > 23 ? '23:59' : String(h).padStart(2, '0') + e.heure.slice(2)); }
+      fin = e.date + 'T' + f + ':00';
+    } else { allDay = true; debut = e.date + 'T00:00:00'; fin = ajout(e.date) + 'T00:00:00'; }
+    return { summary: e.titre, startTime: debut, endTime: fin, allDay: allDay,
+      description: '[Domaine: ' + e.domaine + ']' + (e.notes ? '\n' + e.notes : ''), notificationLevel: 'NONE' };
+  }
+  function openEvenementModal(ev) {
+    const nouveau = !ev.id;
+    openModal('<h3 style="margin:0 0 10px;">' + (nouveau ? 'Ajouter un événement' : 'Modifier l\'événement') + '</h3>' + champsEvenement(ev) +
+      '<div class="modal-actions"><button type="button" class="btn-primary" id="ev-save">Enregistrer</button><button type="button" class="btn-ghost" id="mod-close">Annuler</button></div>');
+    document.getElementById('mod-close').onclick = closeModal;
+    document.getElementById('ev-save').onclick = async () => {
+      const e = lireChampsEvenement();
+      if (!e.titre || !e.date) { showToast('Indique au moins un titre et une date'); return; }
+      closeModal();
+      showToast('Enregistrement dans Google Agenda…');
+      try {
+        const g = versGoogle(e);
+        if (nouveau) { g.calendarId = calendrierDe(e.domaine); await Api.creerEvenement(g); }
+        else { g.calendarId = ev.calendrier || 'primary'; g.eventId = String(ev.id).replace(/^GA-/, ''); await Api.modifierEvenement(g); }
+        await syncAgenda(true);
+        showToast('✓ ' + (nouveau ? 'Événement ajouté' : 'Événement modifié'));
+      } catch (err) {
+        showToast('Google Agenda : ' + ((err && (err.message || err.code)) || 'erreur'));
+      }
+    };
+  }
+  function openCentreModal(c) {
+    openModal('<h3 style="margin:0 0 10px;">' + (c ? 'Modifier l\'activité du centre' : 'Ajouter une activité au centre') + '</h3>' +
+      '<div class="field"><label for="ce-titre">Activité</label><input id="ce-titre" type="text" maxlength="200" value="' + esc(c ? c.titre : '') + '"></div>' +
+      '<div class="field"><label for="ce-date">Date</label><input id="ce-date" type="date" value="' + esc(c ? c.date : '') + '"></div>' +
+      '<div class="field" style="display:flex;gap:8px;"><div style="flex:1;"><label for="ce-debut">Début</label><input id="ce-debut" type="time" value="' + esc(c ? c.heure : '') + '"></div>' +
+        '<div style="flex:1;"><label for="ce-fin">Fin</label><input id="ce-fin" type="time" value="' + esc(c ? c.fin : '') + '"></div></div>' +
+      '<div class="field"><label for="ce-notes">Notes</label><input id="ce-notes" type="text" maxlength="500" value="' + esc(c ? c.notesBrutes || '' : '') + '"></div>' +
+      '<div class="modal-actions"><button type="button" class="btn-primary" id="ce-save">Enregistrer</button><button type="button" class="btn-ghost" id="mod-close">Annuler</button></div>');
+    document.getElementById('mod-close').onclick = closeModal;
+    document.getElementById('ce-save').onclick = () => {
+      const v = (id) => document.getElementById(id).value.trim();
+      const vals = { 'Activité': v('ce-titre'), 'Date': v('ce-date'), 'Début': v('ce-debut'), 'Fin': v('ce-fin'), 'Notes': v('ce-notes') };
+      if (!vals['Activité'] || !vals['Date']) { showToast('Indique l\'activité et la date'); return; }
+      closeModal();
+      if (c) runMutation('majLigne', { onglet: 'Centre', id: c.id, valeurs: vals }, 'Activité modifiée');
+      else runMutation('ajouterLigne', { onglet: 'Centre', valeurs: Object.assign({ 'ID': 'CE-' + Date.now() }, vals) }, 'Activité ajoutée');
+    };
+  }
+
+  /* ---- Prochaine action : ajouter, modifier, enlever ---- */
+  function openActionModal(kind, id) {
+    let texte = '', detail = '';
+    if (kind === 'action') { const a = state.dash.actionsAFaire.find((x) => x.id === id); if (a) { texte = a.texte; detail = a.detail || ''; } }
+    else if (kind === 'demarche') { const m = state.vie.demarches.toutes.find((x) => x.id === id); if (m) { texte = m.titre; detail = m.quoi || ''; } }
+    openModal('<h3 style="margin:0 0 10px;">' + (id ? 'Modifier l\'action' : 'Ajouter une action') + '</h3>' +
+      '<div class="field"><label for="ac-texte">Action</label><input id="ac-texte" type="text" maxlength="200" value="' + esc(texte) + '"></div>' +
+      '<div class="field"><label for="ac-detail">Détail (facultatif)</label><input id="ac-detail" type="text" maxlength="500" value="' + esc(detail) + '"></div>' +
+      (id ? '' : '<label class="sub-note" style="display:flex;gap:8px;align-items:center;margin:0 0 10px;"><input id="ac-premier" type="checkbox" checked> La mettre en premier</label>') +
+      '<div class="modal-actions"><button type="button" class="btn-primary" id="ac-save">Enregistrer</button><button type="button" class="btn-ghost" id="mod-close">Annuler</button></div>');
+    document.getElementById('mod-close').onclick = closeModal;
+    document.getElementById('ac-save').onclick = () => {
+      const t = document.getElementById('ac-texte').value.trim(), dt = document.getElementById('ac-detail').value.trim();
+      if (!t) { showToast('Écris l\'action'); return; }
+      closeModal();
+      if (!id) {
+        const ordres = F.sheetToObjects(state.raw['Actions'] || []).map((a) => Number(a['Ordre']) || 0);
+        const premier = document.getElementById('ac-premier') ? document.getElementById('ac-premier').checked : true;
+        const ordre = ordres.length ? (premier ? Math.min.apply(null, ordres) - 1 : Math.max.apply(null, ordres) + 1) : 1;
+        runMutation('ajouterLigne', { onglet: 'Actions', entetes: ['ID', 'Ordre', 'Action', 'Détail', 'Domaine', 'Statut'],
+          valeurs: { 'ID': 'AC-' + Date.now(), 'Ordre': ordre, 'Action': t, 'Détail': dt, 'Domaine': '', 'Statut': 'À faire' } }, 'Action ajoutée');
+      } else if (kind === 'action') runMutation('majLigne', { onglet: 'Actions', id: id, valeurs: { 'Action': t, 'Détail': dt } }, 'Action modifiée');
+      else runMutation('majLigne', { onglet: 'Démarches', id: id, valeurs: { 'Titre': t, 'Quoi faire': dt } }, 'Démarche modifiée');
+    };
+  }
+
+  function openObjectifModal() {
+    openModal('<h3 style="margin:0 0 10px;">Ajouter un objectif</h3>' +
+      '<div class="field"><label for="ob-type">Type</label><select id="ob-type"><option>Quotidien</option><option>Global</option></select></div>' +
+      '<div class="field"><label for="ob-texte">Objectif</label><input id="ob-texte" type="text" maxlength="200" placeholder="Ex. 10 minutes de méditation"></div>' +
+      '<div class="modal-actions"><button type="button" class="btn-primary" id="ob-save">Enregistrer</button><button type="button" class="btn-ghost" id="mod-close">Annuler</button></div>');
+    document.getElementById('mod-close').onclick = closeModal;
+    document.getElementById('ob-save').onclick = () => {
+      const t = document.getElementById('ob-texte').value.trim();
+      if (!t) { showToast('Écris l\'objectif'); return; }
+      closeModal();
+      runMutation('ajouterLigne', { onglet: 'Objectifs spirituels', entetes: ['ID', 'Type', 'Objectif', 'Créé le', 'Fait le', 'Statut'],
+        valeurs: { 'ID': 'OS-' + Date.now(), 'Type': document.getElementById('ob-type') ? document.getElementById('ob-type').value : 'Quotidien', 'Objectif': t, 'Créé le': F.isoOf(state.dash.now), 'Fait le': '', 'Statut': 'Actif' } }, 'Objectif ajouté');
     };
   }
 
@@ -1640,6 +2046,56 @@
           else runMutation('setAction', { id: id, statut: 'Fait' }, 'Noté. Prochaine action affichée.');
         });
       };
+    });
+    document.querySelectorAll('[data-action="actualiser"]').forEach((el) => { el.onclick = () => actualiser(); });
+    document.querySelectorAll('[data-action="ajouter-action"]').forEach((el) => { el.onclick = () => openActionModal('', ''); });
+    document.querySelectorAll('[data-action-edit]').forEach((el) => {
+      el.onclick = () => openActionModal(el.getAttribute('data-kind'), el.getAttribute('data-action-edit'));
+    });
+    document.querySelectorAll('[data-action-enlever]').forEach((el) => {
+      el.onclick = () => {
+        const id = el.getAttribute('data-action-enlever');
+        const estDemarche = el.getAttribute('data-kind') === 'demarche';
+        faitAvecDelai(el, () => {
+          if (estDemarche) runMutation('majLigne', { onglet: 'Démarches', id: id, valeurs: { 'État': 'Retirée' } }, 'Enlevée de la liste');
+          else runMutation('majLigne', { onglet: 'Actions', id: id, valeurs: { 'Statut': 'Retirée' } }, 'Enlevée de la liste');
+        }, 'Enlevée');
+      };
+    });
+    document.querySelectorAll('[data-action="ajouter-evenement"]').forEach((el) => {
+      el.onclick = () => {
+        const f = state.agendaDomaine;
+        if (f === 'Centre') { openCentreModal(null); return; }
+        openEvenementModal({ domaine: f === 'tout' || f === 'Spiritualité' && false ? 'Personnel' : f, date: F.isoOf(state.dash.now) });
+      };
+    });
+    document.querySelectorAll('[data-ev-edit]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.target.closest('button')) return;
+        const a = state.dash.agenda.find((x) => x.id === el.getAttribute('data-ev-edit'));
+        if (!a) return;
+        if (!/^GA-/.test(a.id)) { showToast('Cet événement ne vient pas de Google Agenda.'); return; }
+        openEvenementModal(a);
+      });
+    });
+    document.querySelectorAll('[data-centre-edit]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if (e.defaultPrevented || e.target.closest('button')) return;
+        const c = ((state.vie.spiritualite && state.vie.spiritualite.centre) || []).find((x) => x.id === el.getAttribute('data-centre-edit'));
+        if (c) openCentreModal({ id: c.id, titre: c.titre, date: c.date, heure: c.debut, fin: c.fin, notesBrutes: c.notes });
+      });
+    });
+    document.querySelectorAll('[data-action="charger-photos"]').forEach((el) => { el.onclick = () => chargerToutesPhotos(); });
+    document.querySelectorAll('[data-action="ajouter-objectif"]').forEach((el) => { el.onclick = () => openObjectifModal(); });
+    document.querySelectorAll('[data-obj]').forEach((el) => {
+      el.onclick = () => {
+        const id = el.getAttribute('data-obj'), quot = el.getAttribute('data-obj-type') === 'Quotidien', fait = el.getAttribute('aria-pressed') === 'true';
+        const vals = quot ? { 'Fait le': fait ? '' : F.isoOf(state.dash.now) } : { 'Statut': fait ? 'Actif' : 'Atteint', 'Fait le': fait ? '' : F.isoOf(state.dash.now) };
+        runMutation('majLigne', { onglet: 'Objectifs spirituels', id: id, valeurs: vals }, fait ? 'Case décochée' : 'Noté');
+      };
+    });
+    document.querySelectorAll('[data-obj-retirer]').forEach((el) => {
+      el.onclick = () => runMutation('majLigne', { onglet: 'Objectifs spirituels', id: el.getAttribute('data-obj-retirer'), valeurs: { 'Statut': 'Retiré' } }, 'Objectif enlevé');
     });
     document.querySelectorAll('[data-moi]').forEach((el) => {
       el.onclick = () => navigate('moi', el.getAttribute('data-moi'), true);
@@ -1694,6 +2150,7 @@
     document.querySelectorAll('[data-edit-repas]').forEach((el) => {
       el.onclick = () => openRepasModal(el.getAttribute('data-edit-repas'));
     });
+    if (state.section === 'moi' && state.moiTab === 'alimentation') cuisineMod().lier();
     document.querySelectorAll('[data-epicerie]').forEach((el) => {
       el.onclick = () => {
         const id = el.getAttribute('data-epicerie');
@@ -1771,10 +2228,15 @@
       el.onclick = () => openPassage(el.getAttribute('data-citation'));
     });
     document.querySelectorAll('[data-meteo-lien]').forEach((el) => {
-      el.onclick = () => { window.open(el.getAttribute('data-meteo-lien'), '_blank', 'noopener'); };
+      el.onclick = () => { const a = document.createElement('a'); a.href = el.getAttribute('data-meteo-lien'); a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); };
     });
     const centreBtn = document.getElementById('centre-tout');
     if (centreBtn) centreBtn.onclick = () => { state.centreTout = !state.centreTout; render(); };
+    document.querySelectorAll('[data-ouvrir-action]').forEach((el) => {
+      el.onclick = () => { const k = el.getAttribute('data-ouvrir-action'); state.actionOuverte = state.actionOuverte === k ? '' : k; render(); };
+    });
+    const relireSF = document.getElementById('relire-stayfree');
+    if (relireSF) relireSF.onclick = () => { showToast('Lecture de l\'export StayFree...'); syncEcrans(true).then(() => render()); };
     const addDetteBtn = document.getElementById('add-dette-btn');
     if (addDetteBtn) addDetteBtn.onclick = openDetteModal;
     document.querySelectorAll('[data-edit-budget]').forEach((el) => {
@@ -1818,15 +2280,23 @@
         if (!url || !token) { showToast('Entre l\'adresse et la clé secrète.'); return; }
         try {
           showToast('Test de connexion...');
-          await Api.testConnection(url, token);
+          await Api.testConnection({ mode: 'live', url: url, token: token });
           Api.saveConfig({ mode: 'live', url: url, token: token });
-          localStorage.removeItem('mpp_cache_v1');
-          showToast('✓ Connecté à ton Google Sheet !');
+          try { localStorage.removeItem('mpp_cache_v1'); } catch (_) {}
+          showToast('✓ Connecté à ton Google Sheet');
           await refreshData(false);
           navigate('aujourdhui', null, false);
         } catch (err) {
-          showToast('Échec : ' + (err.message || 'vérifie les infos'));
+          showToast('Échec : ' + (err.message || 'vérifie l\'adresse et la clé'));
         }
+      };
+    }
+    const btnGoLive = document.getElementById('btn-go-live');
+    if (btnGoLive) {
+      btnGoLive.onclick = async () => {
+        Api.saveConfig(Object.assign({}, Api.loadConfig(), { mode: 'live' }));
+        await refreshData(false);
+        navigate('aujourdhui', null, false);
       };
     }
 
@@ -1858,7 +2328,7 @@
   /* ========================================================================
    * DÉMARRAGE
    * ====================================================================== */
-  if ('serviceWorker' in navigator) {
+  if (!window.MPP_ARTEFACT && 'serviceWorker' in navigator) {
     // Mise à jour automatique : quand une nouvelle version prend le relais, on recharge une fois.
     const avaitControleur = !!navigator.serviceWorker.controller;
     let recharge = false;
@@ -1883,6 +2353,15 @@
   }
 
   // Remplace l'état initial sans empiler (bouton Retour quitte proprement depuis Aujourd'hui)
-  window.history.replaceState({ section: 'aujourdhui', budgetTab: 'apercu', moiTab: '' }, '', '#aujourdhui');
+  window.history.replaceState({ section: 'aujourdhui', budgetTab: 'apercu', moiTab: '', base: true }, '', '#aujourdhui');
+  poserGarde();
+  gardePosee = false; // la première garde n'a pas de geste : on en repose une au premier toucher
   refreshData(false);
+  // Les données arrivent de la base de l'artefact un peu après le démarrage, puis à chaque changement.
+  let premiereSync = true;
+  Api.surChangement(() => {
+    refreshData(true);
+    if (premiereSync && Api.isLive() && Api.etatBase().pret) { premiereSync = false; setTimeout(() => syncAgenda(true), 300); setTimeout(() => syncEcrans(false), 2500); }
+    if (state.section === 'parametres' || state.moiTab === 'parametres') render();
+  });
 })();
