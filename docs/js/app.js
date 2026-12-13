@@ -228,29 +228,66 @@
   /* ========================================================================
    * ROUTAGE & BOUTON RETOUR ANDROID
    * ====================================================================== */
-  function navigate(section, sub, push) {
-    state.section = section || 'aujourdhui';
-    if (state.section === 'finances' && sub) state.budgetTab = sub;
-    if (state.section === 'moi') { state.moiTab = sub || ''; state.repasOuvert = ''; }
+  // Pile des écrans visités : le bouton Retour remonte d'un écran à la fois, et l'Accueil est le dernier arrêt.
+  const pileVues = [];
+  function vueCourante() {
+    return { section: state.section, budgetTab: state.budgetTab, moiTab: state.moiTab || '', repasOuvert: state.repasOuvert || '',
+      cuVue: (state.cuisine && state.cuisine.vue) || '' };
+  }
+  function memeVue(a, b) { return a.section === b.section && a.budgetTab === b.budgetTab && a.moiTab === b.moiTab && a.repasOuvert === b.repasOuvert && a.cuVue === b.cuVue; }
+  function memoriserVue() {
+    const v = vueCourante();
+    if (!pileVues.length || !memeVue(pileVues[pileVues.length - 1], v)) pileVues.push(v);
+    if (pileVues.length > 40) pileVues.shift();
+  }
+  function ecrireHash() {
     const hash = '#' + state.section +
       (state.section === 'finances' ? '/' + state.budgetTab : '') +
       (state.section === 'moi' && state.moiTab ? '/' + state.moiTab : '');
-    const st = { section: state.section, budgetTab: state.budgetTab, moiTab: state.moiTab };
-    if (push) {
-      window.history.pushState(st, '', hash);
-    } else {
-      window.history.replaceState(st, '', hash);
-    }
+    try { window.history.replaceState({ section: state.section, budgetTab: state.budgetTab, moiTab: state.moiTab, base: true }, '', hash); } catch (_) {}
+  }
+  function restaurerVue(v) {
+    state.section = v.section; state.budgetTab = v.budgetTab; state.moiTab = v.moiTab; state.repasOuvert = v.repasOuvert;
+    if (state.cuisine && v.cuVue) state.cuisine.vue = v.cuVue;
+    ecrireHash();
+    window.scrollTo(0, 0);
+    render();
+  }
+  window.memoriserVue = memoriserVue; // utilisé par cuisine.js avant de changer de vue
+  function navigate(section, sub, push) {
+    const avant = vueCourante();
+    state.section = section || 'aujourdhui';
+    if (state.section === 'finances' && sub) state.budgetTab = sub;
+    if (state.section === 'moi') { state.moiTab = sub || ''; state.repasOuvert = ''; }
+    if (state.section === 'agenda' && avant.section !== 'agenda') state.agendaDomaine = 'tout'; // l'Agenda s'ouvre sur la Vue générale
+    if (state.section === 'aujourdhui') pileVues.length = 0; // l'Accueil est la racine
+    else if (!memeVue(avant, vueCourante())) { if (!pileVues.length || !memeVue(pileVues[pileVues.length - 1], avant)) pileVues.push(avant); }
+    ecrireHash();
     window.scrollTo(0, 0);
     render();
   }
 
-  // Bouton Retour : on remonte les écrans, et on s'arrête à l'Accueil (jamais de sortie de l'app).
-  // Chrome ignore au bouton Retour les entrées d'historique ajoutées sans geste de la personne :
-  // la garde est donc reposée au premier toucher qui suit (geste réel), et après chaque retour à la base.
+  // Un pas en arrière : d'abord la fenêtre ouverte, puis l'écran précédent, et enfin l'Accueil.
+  function retourArriere() {
+    const fond = document.getElementById('modal-backdrop');
+    if (fond && !fond.classList.contains('hidden')) { closeModal(); return; }
+    if (document.body.classList.contains('cu-mode-cuisine')) { try { cuisineMod().fermerCuisine(); } catch (_) {} return; }
+    const ici = vueCourante();
+    while (pileVues.length) {
+      const v = pileVues.pop();
+      if (!memeVue(v, ici)) { restaurerVue(v); return; }
+    }
+    if (state.section !== 'aujourdhui' || state.moiTab || state.repasOuvert) {
+      restaurerVue({ section: 'aujourdhui', budgetTab: state.budgetTab, moiTab: '', repasOuvert: '', cuVue: ici.cuVue });
+    }
+  }
+
+  // Bouton Retour Android : on garde toujours une entrée d'historique « garde » au-dessus de la base,
+  // pour que Retour reste dans l'app. Chrome ignore les entrées ajoutées sans geste de la personne :
+  // la garde est donc reposée au premier toucher qui suit (geste réel), et après chaque retour.
   let gardePosee = false;
   function poserGarde() {
-    try { window.history.pushState({ section: 'aujourdhui', budgetTab: state.budgetTab, moiTab: '', garde: true }, '', '#aujourdhui'); gardePosee = true; } catch (_) {}
+    try { window.history.pushState({ section: state.section, garde: true }, '', window.location.hash || '#aujourdhui'); gardePosee = true; } catch (_) {}
   }
   ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
     document.addEventListener(ev, function () { if (!gardePosee) poserGarde(); }, true);
@@ -263,33 +300,17 @@
       if (veille) return;
       try {
         veille = new CloseWatcher();
-        veille.onclose = function () {
-          veille = null;
-          if (state.section !== 'aujourdhui' || state.moiTab) { state.section = 'aujourdhui'; state.moiTab = ''; render(); }
-          armer();
-        };
+        veille.onclose = function () { veille = null; retourArriere(); armer(); };
       } catch (_) { veille = null; }
     }
     armer();
     document.addEventListener('pointerdown', armer, true);
   })();
-  window.addEventListener('popstate', function (e) {
-    if (!e.state || e.state.base) {
-      state.section = 'aujourdhui'; state.moiTab = '';
-      gardePosee = false;
-      poserGarde();
-      gardePosee = false; // reposée pour de vrai au prochain toucher
-      render();
-      return;
-    }
-    if (e.state && e.state.section) {
-      state.section = e.state.section;
-      if (e.state.budgetTab) state.budgetTab = e.state.budgetTab;
-      state.moiTab = e.state.moiTab || '';
-    } else {
-      state.section = 'aujourdhui';
-    }
-    render();
+  window.addEventListener('popstate', function () {
+    retourArriere();
+    gardePosee = false; // reposée pour de vrai au prochain toucher
+    poserGarde();
+    gardePosee = false;
   });
 
   /* ========================================================================
@@ -350,6 +371,7 @@
     else if (state.section === 'parametres') root.innerHTML = renderParametresSection();
     renderTabbar();
     bindEvents();
+    if (state.section === 'aujourdhui') { try { ajusterDate(); } catch (_) {} }
   }
 
   function renderTabbar() {
@@ -423,23 +445,26 @@
     const pensee = choisirPensee(d.pensees);
     const vie = state.vie;
     // Prochaine action : d'abord les actions du jour, puis les démarches faisables aujourd'hui
-    const toutes = d.actionsAFaire.map((a) => ({ kind: 'action', id: a.id, texte: a.texte, detail: a.detail, domaine: a.domaine }))
-      .concat(vie.demarches.faisables.map((m) => ({
+    // Les finances n'y figurent que si on les ajoute soi-même (une action ajoutée à la main n'a pas de domaine).
+    const estFinance = (x) => /financ/i.test(String(x || ''));
+    const toutes = d.actionsAFaire.filter((a) => !estFinance(a.domaine)).map((a) => ({ kind: 'action', id: a.id, texte: a.texte, detail: a.detail, domaine: a.domaine }))
+      .concat(vie.demarches.faisables.filter((m) => !estFinance(m.type)).map((m) => ({
         kind: 'demarche', id: m.id, texte: m.titre,
         detail: [m.quoi, m.qui ? 'Qui : ' + m.qui + (m.numero ? ', ' + m.numero : '') : '', m.dire ? 'Quoi dire : ' + m.dire : ''].filter(Boolean).join(' '),
         domaine: 'Démarches'
       })));
-    const prochaine = toutes[0];
-    const autres = toutes.slice(1);
+    const prochaines = toutes.slice(0, 3);
+    const autres = toutes.slice(3);
 
     const auj = F.isoOf(d.now);
     const dem = F.isoOf(new Date(d.now.getFullYear(), d.now.getMonth(), d.now.getDate() + 1));
+    const dateCourte = (iso) => { const p = iso.split('-').map(Number); return majuscule(new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric' })); };
     const dateTitre = (iso) => { const p = iso.split('-').map(Number); return majuscule(new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' })); };
     const head =
       '<div class="home-header">' +
         '<h1 class="home-jour">' + esc(dateTitre(auj)) + '</h1>' +
         '<div class="header-icons">' +
-          '<button class="btn-icon" type="button" data-action="actualiser" aria-label="Actualiser les données" title="Actualiser">' + ICO('actualiser') + '</button>' +
+          boutonActualiser() +
           talkIcon() +
           '<button class="btn-icon" type="button" data-action="open-settings" aria-label="Paramètres">' + ICO('reglages') + '</button>' +
         '</div>' +
@@ -491,54 +516,53 @@
         '<span class="meteo-t"><span class="meteo-h">' + esc(x[0]) + '</span><span class="meteo-deg ' + classeTemp(x[1]) + '">' + esc(deg(x[1])) + '</span></span>').join('') + '</div>';
     const classeTemp = (v) => v === null || v === undefined || !isFinite(v) ? '' : v <= -15 ? 't-glacial' : v <= -5 ? 't-froid' : v <= 4 ? 't-frais' : v <= 18 ? 't-doux' : 't-chaud';
     const meteo =
-      '<div class="meteo-bloc">' +
-        ligneMeteo(condAuj, [['maintenant', tNow], ['17 h', t17]], 'actuelle') +
-        '<p class="home-jour home-jour-2">' + esc(dateTitre(dem)) + '</p>' +
-        ligneMeteo(condDem, [['7 h', t7d], ['17 h', t17d]], 'horaire') +
-        (state.meteoEtat ? '<p class="sub-note" style="margin:4px 0 0;">' + esc(state.meteoEtat) + '</p>' : '') +
-      '</div>';
+      '<div class="meteo-bloc meteo-cote">' +
+        '<div class="meteo-col">' +
+          '<p class="home-jour home-jour-2">Aujourd\'hui</p>' +
+          ligneMeteo(condAuj, [['maint.', tNow], ['17 h', t17]], 'actuelle') +
+        '</div>' +
+        '<div class="meteo-col">' +
+          '<p class="home-jour home-jour-2">' + esc(dateCourte(dem)) + '</p>' +
+          ligneMeteo(condDem, [['7 h', t7d], ['17 h', t17d]], 'horaire') +
+        '</div>' +
+      '</div>' +
+      (state.meteoEtat ? '<p class="sub-note" style="margin:-10px 0 12px;">' + esc(state.meteoEtat) + '</p>' : '');
 
-    const action = prochaine
-      ? '<section class="card next-action" aria-label="Prochaine action">' +
-          '<p class="card-label">Prochaine action</p>' +
-          '<p class="next-action-text">' + esc(prochaine.texte) + '</p>' +
-          (prochaine.detail ? '<p class="next-action-detail">' + esc(prochaine.detail) + '</p>' : '') +
-          '<div class="next-action-row">' +
-            '<button type="button" class="btn-primary" data-action-done="' + esc(prochaine.id) + '" data-kind="' + prochaine.kind + '">C\'est fait</button>' +
-            '<button type="button" class="btn-secondary btn-small" data-action-edit="' + esc(prochaine.id) + '" data-kind="' + prochaine.kind + '">' + ICO('crayon') + ' Modifier</button>' +
-            '<button type="button" class="btn-ghost btn-small" data-action-enlever="' + esc(prochaine.id) + '" data-kind="' + prochaine.kind + '">Enlever</button>' +
+    const ligneAction = (a) => {
+      const ouvert = state.actionOuverte === a.kind + ':' + a.id;
+      return '<li class="autre-action' + (ouvert ? ' ouverte' : '') + '">' +
+        '<button type="button" class="autre-action-tete" data-ouvrir-action="' + esc(a.kind + ':' + a.id) + '" aria-expanded="' + ouvert + '">' +
+          '<span class="autre-action-texte">' + esc(a.texte) + (a.domaine ? ' <span class="muted">· ' + esc(a.domaine) + '</span>' : '') + '</span>' +
+          '<span class="autre-action-fleche" aria-hidden="true">' + (ouvert ? '▾' : '▸') + '</span>' +
+        '</button>' +
+        (ouvert
+          ? '<div class="autre-action-corps">' +
+              (a.detail ? '<p class="next-action-detail">' + esc(a.detail) + '</p>' : '<p class="next-action-detail muted">Pas de détail noté.</p>') +
+              '<div class="next-action-row">' +
+                '<button type="button" class="btn-primary btn-small" data-action-done="' + esc(a.id) + '" data-kind="' + a.kind + '">C\'est fait</button>' +
+                '<button type="button" class="btn-secondary btn-small" data-action-edit="' + esc(a.id) + '" data-kind="' + a.kind + '">' + ICO('crayon') + ' Modifier</button>' +
+                '<button type="button" class="btn-ghost btn-small" data-action-enlever="' + esc(a.id) + '" data-kind="' + a.kind + '">Enlever</button>' +
+              '</div>' +
+            '</div>'
+          : '') +
+      '</li>';
+    };
+    const action = prochaines.length
+      ? '<section class="card next-action" aria-label="Prochaines actions">' +
+          '<p class="card-label">Prochaines actions</p>' +
+          '<ul class="autres-actions actions-pliees">' + prochaines.map(ligneAction).join('') +
+            (state.autresActionsOpen ? autres.map(ligneAction).join('') : '') +
+          '</ul>' +
+          '<div class="next-action-row" style="margin-top:10px;">' +
             '<button type="button" class="btn-ghost btn-small" data-action="ajouter-action">＋ Ajouter</button>' +
             (autres.length
-              ? '<button type="button" class="btn-ghost" data-action="toggle-autres">' +
+              ? '<button type="button" class="btn-ghost btn-small" data-action="toggle-autres">' +
                   (state.autresActionsOpen ? 'Masquer les autres' : 'Voir les autres (' + autres.length + ')') +
                 '</button>'
               : '') +
           '</div>' +
-          (state.autresActionsOpen && autres.length
-            ? '<ul class="autres-actions">' +
-                autres.map((a) => {
-                  const ouvert = state.actionOuverte === a.kind + ':' + a.id;
-                  return '<li class="autre-action' + (ouvert ? ' ouverte' : '') + '">' +
-                    '<button type="button" class="autre-action-tete" data-ouvrir-action="' + esc(a.kind + ':' + a.id) + '" aria-expanded="' + ouvert + '">' +
-                      '<span class="autre-action-texte">' + esc(a.texte) + (a.domaine ? ' <span class="muted">· ' + esc(a.domaine) + '</span>' : '') + '</span>' +
-                      '<span class="autre-action-fleche" aria-hidden="true">' + (ouvert ? '▾' : '▸') + '</span>' +
-                    '</button>' +
-                    (ouvert
-                      ? '<div class="autre-action-corps">' +
-                          (a.detail ? '<p class="next-action-detail">' + esc(a.detail) + '</p>' : '<p class="next-action-detail muted">Pas de détail noté.</p>') +
-                          '<div class="next-action-row">' +
-                            '<button type="button" class="btn-primary btn-small" data-action-done="' + esc(a.id) + '" data-kind="' + a.kind + '">C\'est fait</button>' +
-                            '<button type="button" class="btn-secondary btn-small" data-action-edit="' + esc(a.id) + '" data-kind="' + a.kind + '">' + ICO('crayon') + ' Modifier</button>' +
-                            '<button type="button" class="btn-ghost btn-small" data-action-enlever="' + esc(a.id) + '" data-kind="' + a.kind + '">Enlever</button>' +
-                          '</div>' +
-                        '</div>'
-                      : '') +
-                  '</li>';
-                }).join('') +
-              '</ul>'
-            : '') +
         '</section>'
-      : '<section class="card next-action"><p class="card-label">Prochaine action</p>' +
+      : '<section class="card next-action"><p class="card-label">Prochaines actions</p>' +
           '<p class="next-action-text">Rien d\'autre pour l\'instant.</p>' +
           '<p class="next-action-detail">Tu peux fermer l\'application et vivre ta journée.</p>' +
           '<div class="next-action-row"><button type="button" class="btn-secondary btn-small" data-action="ajouter-action">＋ Ajouter une action</button></div></section>';
@@ -624,12 +648,41 @@
         '</div>'
       : '';
 
-    return head + ciel + renderDemoBanner() + meteo + penseeHtml + action + soir + intentions + preparer + chiffre +
-      '<p class="sub-note" style="text-align:center;margin-top:18px;">' +
-        '<span class="sync-dot ' + (state.syncing ? 'syncing' : '') + '"></span>' +
-        (Api.isLive() ? (state.syncing ? 'Synchronisation...' : 'Tes données, dans ton Google Sheet') : 'Données de démonstration locales') +
-      '</p>';
+    return head + ciel + renderDemoBanner() + meteo + penseeHtml + action + soir + intentions + preparer + chiffre;
   }
+
+  // Bouton Actualiser, coloré selon la synchronisation : jaune pendant qu'elle roule,
+  // vert si les données ont moins de 12 h, rouge au-delà de 12 h sans synchronisation.
+  function etatSync() {
+    if (!Api.isLive()) return '';
+    if (state.actualisationEnCours || state.syncing || /^Synchronisation/.test(state.agendaSync || '')) return 'sync-jaune';
+    const c = Api.getCachedData();
+    const ts = c && c.ts ? Number(c.ts) : 0;
+    return ts && Date.now() - ts < 12 * 3600 * 1000 ? 'sync-vert' : 'sync-rouge';
+  }
+  function boutonActualiser() {
+    const e = etatSync();
+    const titre = e === 'sync-jaune' ? 'Synchronisation en cours' : e === 'sync-vert' ? 'Synchronisé' : e === 'sync-rouge' ? 'Pas synchronisé depuis plus de 12 h' : 'Actualiser';
+    return '<button class="btn-icon btn-sync ' + e + '" type="button" data-action="actualiser" aria-label="Actualiser. ' + titre + '" title="' + titre + '">' + ICO('actualiser') + '</button>';
+  }
+
+  // La date de l'en-tête tient sur une ligne : la taille est calculée pour la date la plus longue de l'année.
+  function ajusterDate() {
+    const h = document.querySelector('.home-jour:not(.home-jour-2)');
+    if (!h) return;
+    h.style.fontSize = '';
+    const dispo = h.clientWidth;
+    if (!dispo) return;
+    const base = parseFloat(getComputedStyle(h).fontSize) || 28;
+    const mesure = document.createElement('span');
+    mesure.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:inherit;';
+    mesure.textContent = 'Mercredi 30 septembre';
+    h.appendChild(mesure);
+    const w = mesure.getBoundingClientRect().width;
+    mesure.remove();
+    if (w > dispo) h.style.fontSize = Math.floor(base * dispo / w * 10) / 10 + 'px';
+  }
+  window.addEventListener('resize', () => { try { ajusterDate(); } catch (_) {} });
 
   function meteoIcone(m) {
     const r = String((m && m.resume) || '').toLowerCase();
@@ -1193,7 +1246,7 @@
 
     const jours = Object.keys(parJour).sort();
     return (
-      pageHeader('Agenda', '<button class="btn-icon" type="button" data-action="actualiser" aria-label="Actualiser" title="Actualiser avec Google Agenda">' + ICO('actualiser') + '</button>') +
+      pageHeader('Agenda', boutonActualiser()) +
       renderDemoBanner() +
       chips +
       '<div class="next-action-row" style="margin:10px 0;"><button type="button" class="btn-primary btn-small" data-action="ajouter-evenement">＋ Ajouter un événement' + (filtre !== 'tout' ? ' (' + esc(filtre) + ')' : '') + '</button>' +
@@ -1406,7 +1459,6 @@
         state: state, ICO: ICO, Api: Api, render: render, runMutation: runMutation, openModal: openModal, closeModal: closeModal,
         showToast: showToast, photoStyle: photoStyle, setData: setData, vide: vide, talkIcon: talkIcon, renderDemoBanner: renderDemoBanner
       });
-      window.addEventListener('popstate', () => { try { cuisine.fermerCuisine(); } catch (_) {} });
     }
     return cuisine;
   }
@@ -1865,6 +1917,7 @@
         const evs = await Api.listerEvenements(calId, debut, fin);
         evs.forEach((ev) => {
           if (!ev || !ev.id || ev.status === 'cancelled') return;
+          if (ev.eventType === 'birthday') return; // les anniversaires du profil Google n'ont pas leur place ici
           const id = 'GA-' + ev.id;
           if (vus[id]) return; vus[id] = true;
           const desc = String(ev.description || '').replace(/<[^>]+>/g, ' ');
@@ -1893,12 +1946,21 @@
     render();
   }
   async function actualiser() {
+    if (state.actualisationEnCours) return;
+    state.actualisationEnCours = true;
+    render();
     showToast('Actualisation…');
-    horaireMeteoA = 0;
-    completerMeteoMoments();
-    if (Api.chargerCommun) await Api.chargerCommun();
-    await syncAgenda(false);
-    showToast('✓ Données actualisées');
+    try {
+      horaireMeteoA = 0;
+      completerMeteoMoments();
+      if (Api.chargerCommun) await Api.chargerCommun();
+      if (Api.isLive()) { try { await Api.fetchLiveData(Api.loadConfig(), true); } catch (_) {} }
+      await syncAgenda(false);
+      showToast('✓ Données actualisées');
+    } finally {
+      state.actualisationEnCours = false;
+      render();
+    }
   }
 
   function champsEvenement(ev) {
@@ -2145,7 +2207,7 @@
       };
     });
     document.querySelectorAll('[data-repas]').forEach((el) => {
-      el.onclick = () => { state.repasOuvert = el.getAttribute('data-repas'); window.scrollTo(0, 0); render(); };
+      el.onclick = () => { memoriserVue(); state.repasOuvert = el.getAttribute('data-repas'); window.scrollTo(0, 0); render(); };
     });
     document.querySelectorAll('[data-edit-repas]').forEach((el) => {
       el.onclick = () => openRepasModal(el.getAttribute('data-edit-repas'));
@@ -2354,6 +2416,7 @@
 
   // Remplace l'état initial sans empiler (bouton Retour quitte proprement depuis Aujourd'hui)
   window.history.replaceState({ section: 'aujourdhui', budgetTab: 'apercu', moiTab: '', base: true }, '', '#aujourdhui');
+  pileVues.length = 0;
   poserGarde();
   gardePosee = false; // la première garde n'a pas de geste : on en repose une au premier toucher
   refreshData(false);

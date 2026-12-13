@@ -1100,7 +1100,7 @@
           }, 350);
         };
       }
-      document.querySelectorAll('[data-cu-vue]').forEach(function (b) { b.onclick = function () { C.vue = b.getAttribute('data-cu-vue'); global.scrollTo(0, 0); ctx.render(); }; });
+      document.querySelectorAll('[data-cu-vue]').forEach(function (b) { b.onclick = function () { const v = b.getAttribute('data-cu-vue'); if (v !== C.vue && global.memoriserVue) global.memoriserVue(); C.vue = v; global.scrollTo(0, 0); ctx.render(); }; });
       document.querySelectorAll('[data-cu-f]').forEach(function (b) {
         b.onclick = function () { const k = b.getAttribute('data-cu-f'); const v = b.getAttribute('data-v'); C.f[k] = C.f[k] === v ? '' : v; ctx.render(); };
       });

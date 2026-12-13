@@ -1179,3 +1179,22 @@ body.modal-ouverte { overflow: hidden; }
 .meteo-h { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
 .meteo-deg { font-family: var(--serif); font-size: 1.15rem; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .meteo-deg.t-glacial { color: #9DB8D6; } .meteo-deg.t-froid { color: #8CBFCB; } .meteo-deg.t-frais { color: #A7C08A; } .meteo-deg.t-doux { color: #D9B45A; } .meteo-deg.t-chaud { color: #D38B5D; }
+
+/* ---- Décembre 2026 : en-tête sur une ligne, synchro en couleur, météo côte à côte, actions pliées ---- */
+.home-header { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 6px; }
+.home-header .home-jour { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; }
+.home-header .header-icons { flex: 0 0 auto; gap: 2px; }
+.btn-sync.sync-jaune { color: #E3B341; }
+.btn-sync.sync-jaune .ic { animation: tourne-sync 1.1s linear infinite; }
+.btn-sync.sync-vert { color: #6FBF73; }
+.btn-sync.sync-rouge { color: #E06456; }
+@keyframes tourne-sync { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .btn-sync.sync-jaune .ic { animation: none; } }
+.meteo-cote { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.meteo-cote .meteo-col { min-width: 0; }
+.meteo-cote .meteo-col + .meteo-col { border-left: 1px solid var(--rule); padding-left: 12px; }
+.meteo-cote .home-jour-2 { font-size: 1rem; margin: 0 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meteo-cote .meteo-ligne { font-size: 0.9rem; margin: 2px 0; }
+.meteo-cote .meteo-temps { margin: 2px 0 0; gap: 10px; flex-wrap: wrap; }
+.meteo-cote .meteo-t { gap: 4px; }
+.actions-pliees { margin-top: 4px; }

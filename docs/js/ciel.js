@@ -253,16 +253,49 @@
     for (let k = 0; k < 10; k++) svg += '<rect x="' + (rp() * W).toFixed(1) + '" y="' + (yEau + 2 + rp() * 12).toFixed(1) + '" width="' + (6 + rp() * 14).toFixed(1) + '" height="0.7" fill="' + mix(eauH, '#FFFFFF', 0.3) + '" opacity="0.35"/>';
     if (saison === 'hiver') for (let k = 0; k < 7; k++) svg += '<ellipse cx="' + (rp() * W).toFixed(1) + '" cy="' + (yEau + 4 + rp() * 10).toFixed(1) + '" rx="' + (3 + rp() * 7).toFixed(1) + '" ry="0.9" fill="' + mix('#5E6A70', '#F2F5F4', lumiere) + '" opacity="0.7"/>';
 
-    // 4. Pont Laviolette : tablier sur piliers et grande travée en treillis
-    const pX0 = W * 0.55, pX1 = W + 4, yT = yEau + 1, acier = teinte('#4F6A72', 0.15);
-    svg += '<rect x="' + pX0.toFixed(1) + '" y="' + (yT - 1.6) + '" width="' + (pX1 - pX0).toFixed(1) + '" height="1.6" fill="' + acier + '"/>';
-    for (let x = pX0 + 6; x < pX1; x += 13) svg += '<rect x="' + x.toFixed(1) + '" y="' + yT + '" width="1.3" height="11" fill="' + acier + '"/>';
-    const a0 = W * 0.66, a1 = W * 0.9, aH = 15;
-    const arche = (t) => yT - 1.6 - Math.sin(Math.PI * t) * aH;
-    let dA = 'M' + a0.toFixed(1) + ' ' + (yT - 1.6), dT = '';
-    for (let i = 0; i <= 20; i++) { const t = i / 20, x = a0 + t * (a1 - a0); dA += 'L' + x.toFixed(1) + ' ' + arche(t).toFixed(1); if (i % 2 === 0 && i > 0 && i < 20) dT += 'M' + x.toFixed(1) + ' ' + (yT - 1.6) + 'L' + (x + (i < 10 ? 1 : -1) * (a1 - a0) / 20).toFixed(1) + ' ' + arche(t + (i < 10 ? 0.05 : -0.05)).toFixed(1); }
-    svg += '<path d="' + dA + '" fill="none" stroke="' + acier + '" stroke-width="1.4"/><path d="' + dT + '" fill="none" stroke="' + acier + '" stroke-width="0.7"/>';
-    if (fenetres) for (let x = pX0 + 3; x < pX1; x += 9) svg += '<circle cx="' + x.toFixed(1) + '" cy="' + (yT - 2.5) + '" r="0.8" fill="#F2C46B" opacity="0.85"/>';
+    // 4. Pont Laviolette : long tablier sur une trentaine de piliers, qui monte vers le centre
+    //    (55 m de dégagement pour les navires), et grande arche d'acier au-dessus du tablier (pont à arche à tablier inférieur).
+    const pX0 = W * 0.47, pX1 = W + 6, acier = teinte('#5F7A80', 0.12), beton = teinte('#9AA19E', 0.25);
+    const cA = W * 0.79, demi = W * 0.11; // centre et demi-portée de la travée principale
+    const yHaut = yEau - 19; // tablier au sommet, au centre
+    const tablier = (x) => { // profil en dos d'âne : bas aux rives, haut à la travée principale
+      const d = Math.abs(x - cA), plat = demi * 0.9, rampe = Math.max(cA - pX0, pX1 - cA) - plat;
+      if (d <= plat) return yHaut + 1.5 * (d / plat) * (d / plat);
+      const t = Math.min(1, (d - plat) / rampe);
+      return yHaut + 1.5 + (yEau - 2 - yHaut - 1.5) * Math.pow(t, 0.85);
+    };
+    // Piliers de béton, plus hauts vers le centre
+    for (let x = pX0 + 5; x < pX1; x += 11) {
+      if (Math.abs(x - cA) < demi - 3) continue; // pas de pilier sous la travée principale
+      const yt = tablier(x);
+      svg += '<rect x="' + (x - 0.8).toFixed(1) + '" y="' + yt.toFixed(1) + '" width="1.6" height="' + (yEau + 2 - yt).toFixed(1) + '" fill="' + beton + '"/>';
+    }
+    // Deux piliers principaux, plus massifs
+    [cA - demi, cA + demi].forEach(function (x) {
+      const yt = tablier(x);
+      svg += '<rect x="' + (x - 1.8).toFixed(1) + '" y="' + yt.toFixed(1) + '" width="3.6" height="' + (yEau + 2 - yt).toFixed(1) + '" fill="' + beton + '"/>';
+    });
+    // Tablier
+    let dT = '';
+    for (let x = pX0; x <= pX1; x += 3) dT += (x === pX0 ? 'M' : 'L') + x.toFixed(1) + ' ' + tablier(x).toFixed(1);
+    svg += '<path d="' + dT + '" fill="none" stroke="' + acier + '" stroke-width="2"/>';
+    // Arche principale au-dessus du tablier, avec ses suspentes verticales et un contreventement en treillis
+    const aH = 17;
+    const arcY = (t) => tablier(cA - demi + t * 2 * demi) - 1 - Math.sin(Math.PI * t) * aH;
+    const arcY2 = (t) => arcY(t) + 2.6 * Math.sin(Math.PI * t) + 0.4; // membrure inférieure de l'arche
+    let dA = '', dB = '', dS = '', dX = '';
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24, x = cA - demi + t * 2 * demi;
+      dA += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + arcY(t).toFixed(1);
+      dB += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + arcY2(t).toFixed(1);
+      if (i > 1 && i < 23) dS += 'M' + x.toFixed(1) + ' ' + arcY2(t).toFixed(1) + 'L' + x.toFixed(1) + ' ' + (tablier(x) - 1).toFixed(1);
+      if (i < 24) { const t2 = (i + 1) / 24, x2 = cA - demi + t2 * 2 * demi; dX += 'M' + x.toFixed(1) + ' ' + (i % 2 ? arcY(t) : arcY2(t)).toFixed(1) + 'L' + x2.toFixed(1) + ' ' + (i % 2 ? arcY2(t2) : arcY(t2)).toFixed(1); }
+    }
+    svg += '<path d="' + dA + '" fill="none" stroke="' + acier + '" stroke-width="1.5"/>' +
+      '<path d="' + dB + '" fill="none" stroke="' + acier + '" stroke-width="0.9"/>' +
+      '<path d="' + dX + '" fill="none" stroke="' + acier + '" stroke-width="0.5"/>' +
+      '<path d="' + dS + '" fill="none" stroke="' + acier + '" stroke-width="0.45" opacity="0.85"/>';
+    if (fenetres) for (let x = pX0 + 3; x < pX1; x += 9) svg += '<circle cx="' + x.toFixed(1) + '" cy="' + (tablier(x) - 1.6).toFixed(1) + '" r="0.8" fill="#F2C46B" opacity="0.85"/>';
 
     // 5. Rive sud, au premier plan : sol, sentier et arbres variés (épinettes, pins, érables, bouleaux)
     const yProche = crete(yEau + 18, 4, 2, 6);
