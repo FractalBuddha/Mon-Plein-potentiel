@@ -5,6 +5,7 @@ const Vie = require('../docs/js/vie.js');
 const DemoData = require('../docs/js/demo-data.js');
 const StayFree = require('../docs/js/stayfree.js');
 const Cuisine = require('../docs/js/cuisine.js');
+const Meditation = require('../docs/js/meditation.js');
 
 let passed = 0;
 function test(name, fn) {
@@ -92,6 +93,20 @@ test('Cuisine : normalisation des ingrédients, rayons et fusion de liste', () =
   assert.ok(recettes.length >= 3);
   const liste = T.fusionner(recettes.slice(0, 2));
   assert.ok(liste.length > 0);
+});
+
+test('Méditations guidées : regroupement, ordre des temps et position dans la minuterie', () => {
+  assert.deepStrictEqual(Meditation.lire({}), []);
+  const liste = Meditation.lire({ 'Méditations guidées': [
+    ['ID', 'Méditation', 'Ordre', 'Minutes', 'Titre', 'Texte'],
+    ['1', 'A', 2, 2, 'Deux', ''], ['2', 'A', 1, 5, 'Un', ''], ['3', 'B', 1, 10, 'Seul', ''], ['4', 'B', 2, '', 'Sans durée', '']
+  ] });
+  assert.deepStrictEqual(liste.map((m) => [m.nom, m.minutes, m.temps.map((b) => b.titre)]), [['A', 7, ['Un', 'Deux']], ['B', 10, ['Seul']]]);
+  const temps = liste[0].temps;
+  assert.deepStrictEqual(Meditation.position(temps, 0), { index: 0, reste: 300000 });
+  assert.deepStrictEqual(Meditation.position(temps, 300000), { index: 1, reste: 120000 });
+  assert.strictEqual(Meditation.position(temps, 999999).index, 2);
+  assert.deepStrictEqual([5, 14, 40].map(Meditation.version), ['', 'minimale', 'pleine']);
 });
 
 console.log('\nTous les tests ont réussi (' + passed + ' suites).');

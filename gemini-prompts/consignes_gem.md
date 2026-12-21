@@ -27,6 +27,7 @@ Tu es l'un des deux cerveaux (avec Claude / Sélian) de l'application **Mon plei
 - `Dettes` : `ID, Date, Personne, Sens, Montant, État, Note` (`Sens` : `On me doit` / `Je dois`; `État` : `À payer` / `Payé`)
 - `Fixes`, `Revenus`, `Budgets`, `Prévus`, `Comptes`, `Objectifs`, `Placements`, `Factures`
 - `Démarches` : `ID, Ordre, Titre, Type, Quoi faire, Qui appeler, Numéro, Quoi dire, État, Relancer le, Source`
+- `Méditations guidées` (une ligne par temps : ID, Méditation, Ordre, Minutes, Titre, Texte)
 - `Méditations`, `Sport`, `Citations`, `Sommeil`, `Programmation`, `Écrans`, `Bilans`, `Pensées`, `Ressentis`
 
 ### Sheet partagé (`[ID_SHEET_COMMUN]`)

@@ -1265,6 +1265,7 @@ function initialiserModele() {
       rows: [['Travail', '#3D7394', ''], ['Spiritualité', '#6E5B9A', ''], ['Sport', '#3B7A57', ''], ['Personnel', '#5A6E65', 'principal'], ['Commun', '#C0703A', '']] },
     { name: 'Météo', color: '#3D7394', headers: ['Date', 'Résumé', 'Max', 'Min', 'Précipitations (%)', 'Transport', 'Raison', 'Départ', 'Lever', 'Coucher', 'Matin', 'Soir'], rows: [] },
     { name: 'Méditations', color: '#6E5B9A', headers: ['Date', 'Minutes', 'Version', 'Notes'], rows: [] },
+    { name: 'Méditations guidées', color: '#6E5B9A', headers: ['ID', 'Méditation', 'Ordre', 'Minutes', 'Titre', 'Texte'], rows: [] },
     { name: 'Citations', color: '#6E5B9A', headers: ['ID', 'Texte', 'Livre', 'Chapitre', 'Page', 'ID Drive', 'Section', 'Choisie le', 'Pourquoi'], rows: [] },
     { name: 'Vue générale', color: '#5A6E65', headers: ['ID', 'Montrer'], rows: [] },
     { name: 'Centre', color: '#6E5B9A', headers: ['ID', 'Date', 'Début', 'Fin', 'Activité', 'Prix', 'Notes'], rows: [] },
