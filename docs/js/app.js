@@ -281,6 +281,7 @@
   function retourArriere() {
     const fond = document.getElementById('modal-backdrop');
     if (fond && !fond.classList.contains('hidden')) { closeModal(); return; }
+    if (document.body.classList.contains('med-ouverte')) { meditationMod().fermer(); return; }
     if (document.body.classList.contains('cu-mode-cuisine')) { try { cuisineMod().fermerCuisine(); } catch (_) {} return; }
     const ici = vueCourante();
     while (pileVues.length) {
@@ -1516,6 +1517,11 @@
   }
 
   /* ---- 5. MOI ---- */
+  let _meditation = null;
+  function meditationMod() {
+    if (!_meditation) _meditation = window.Meditation.creer({ esc: esc, ICO: ICO, isoOf: F.isoOf, runMutation: runMutation });
+    return _meditation;
+  }
   const MOI_ITEMS = [
     { id: 'spiritualite', icon: ICO('ondes', 'ic-lg'), titre: 'Spiritualité', sub: 'Méditation, citations exactes, centre' },
     { id: 'sport', icon: ICO('montagne', 'ic-lg'), titre: 'Sport', sub: 'Escalade, exercices au travail, yoga' },
@@ -1726,6 +1732,7 @@
         '<h3 class="section-title">Objectifs globaux</h3>' +
         '<div class="card">' + (glob.length ? glob.map(ligneObj).join('') : vide('Aucun objectif global pour l\'instant.')) + '</div>' +
         '<div class="next-action-row" style="margin:0 0 14px;"><button type="button" class="btn-secondary btn-small" data-action="ajouter-objectif">＋ Ajouter un objectif</button></div>' +
+        meditationMod().rendre(state.raw, state.medOuverte) +
         '<h3 class="section-title">Méditation cette semaine</h3>' +
         '<div class="card">' +
           (sp.semaine.length ? sp.semaine.map((m) =>
@@ -2489,6 +2496,7 @@
     document.querySelectorAll('[data-spi-tab]').forEach((el) => {
       el.onclick = () => { const t = el.getAttribute('data-spi-tab'); if (t !== (state.spiTab || 'pratique')) { memoriserVue(); state.spiTab = t; render(); } };
     });
+    meditationMod().lier(state.raw, (nom) => { state.medOuverte = state.medOuverte === nom ? '' : nom; render(); });
     document.querySelectorAll('[data-voeu-cat]').forEach((el) => {
       el.onclick = () => { const c = el.getAttribute('data-voeu-cat'); state.voeuOuvert = state.voeuOuvert === c ? '' : c; render(); };
     });

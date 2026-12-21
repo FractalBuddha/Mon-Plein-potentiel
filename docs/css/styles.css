@@ -1144,3 +1144,11 @@ body.modal-ouverte { overflow: hidden; }
 .toast.toast-attente { background: #3A4A43; color: #FFFFFF; }
 .toast.toast-ok { background: #2F7A4A; color: #FFFFFF; font-size: 0.95rem; padding: 12px 18px; }
 .toast.toast-err { background: #B4483B; color: #FFFFFF; font-size: 0.95rem; padding: 12px 18px; border-radius: 14px; cursor: pointer; }
+
+/* Méditations guidées (l'écran reprend la mise en page du mode cuisine) */
+body.med-ouverte { overflow: hidden; }
+.med-resume { display: block; margin-top: 2px; font-weight: 400; font-size: 0.85rem; color: var(--text-muted); }
+.med-commencer { width: 100%; margin-top: 12px; }
+.med-texte { margin: 0; white-space: pre-line; line-height: 1.5; }
+.med-chrono { margin: 0; font-family: var(--serif); font-size: 4rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.med-guide { margin: 0; font-family: var(--serif); font-size: 1.2rem; line-height: 1.5; white-space: pre-line; }

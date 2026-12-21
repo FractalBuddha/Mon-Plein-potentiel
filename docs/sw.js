@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'mon-plein-potentiel-';
-const CACHE_NAME = CACHE_PREFIX + 'v24';
+const CACHE_NAME = CACHE_PREFIX + 'v25';
 const ASSETS = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const ASSETS = [
   './js/finance.js',
   './js/vie.js',
   './js/voeux.js',
+  './js/meditation.js',
   './js/api.js',
   './js/cuisine.js',
   './js/app.js',

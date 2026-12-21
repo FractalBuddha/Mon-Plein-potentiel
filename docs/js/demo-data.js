@@ -162,6 +162,12 @@
         [addDays(today, -2), 40, 'pleine', ''],
         [addDays(today, -3), 25, 'minimale', '']
       ],
+      'Méditations guidées': [
+        ['ID', 'Méditation', 'Ordre', 'Minutes', 'Titre', 'Texte'],
+        ['MG-1', 'Respiration (exemple fictif)', 1, 2, 'Arriver', 'Je m\'assois confortablement et je laisse la journée se déposer.'],
+        ['MG-2', 'Respiration (exemple fictif)', 2, 5, 'Suivre le souffle', 'Je porte attention à la sensation de l\'air qui entre et qui sort. Si je pars dans mes pensées, je reviens.'],
+        ['MG-3', 'Respiration (exemple fictif)', 3, 1, 'Dédier', 'Je souhaite que ce calme profite aussi aux autres.']
+      ],
       Citations: [
         ['ID', 'Texte', 'Livre', 'Chapitre', 'Page']
       ],
